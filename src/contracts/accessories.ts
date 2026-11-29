@@ -18,6 +18,8 @@ export const ACCESSORY_LIST: AccessoryInfo[] = [
   { id: 'guitar', label: '木吉他', emoji: '🎸', category: 'prop', tag: '音乐民谣', accent: '#c97b3d' },
   { id: 'easel', label: '艺术画架', emoji: '🎨', category: 'prop', tag: '色彩美学', accent: '#e06c88' },
   { id: 'rocket', label: '宇航火箭', emoji: '🚀', category: 'prop', tag: '探索未来', accent: '#ef5350' },
+  { id: 'reindeer', label: '圣诞麋鹿', emoji: '🦌', category: 'pet', tag: '冬夜瑞兽', accent: '#c98542' },
+  { id: 'giftbox', label: '圣诞礼盒', emoji: '🎁', category: 'prop', tag: '惊喜馈赠', accent: '#d92638' },
 ]
 
 export type AccessoryId = (typeof ACCESSORY_LIST)[number]['id']

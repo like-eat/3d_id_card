@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import QRCode from 'qrcode'
 import { getPublicCard } from '../lib/db'
 import type { CardRow, ProfileData } from '../lib/db'
 import {
+  christmasVillageSpec,
   morningForestSpec,
   neonCitySpec,
   parseSceneSpec,
@@ -17,16 +19,19 @@ import { CardScene, hasWebGL, type ViewPreset } from '../scene-engine/CardScene'
 import { SceneErrorBoundary } from '../scene-engine/SceneErrorBoundary'
 import { makeFrontTexture, type CardProfile } from '../scene-engine/cardTexture'
 import { errorMessage } from '../lib/cloud'
-import { withShareCode } from '../lib/share'
+import { buildCardUrl } from '../lib/share'
 import { useSceneSound } from '../lib/sound'
 import { useHashNavigate } from '../lib/nav'
 import { downloadVCard } from '../lib/vcard'
+import { generateSharePoster, type PosterFormat } from '../lib/poster'
+import { SharePosterModal } from '../components/SharePosterModal'
 import {
   IconAutoMood,
   IconContact,
   IconCopy,
   IconExternalLink,
   IconFlip,
+  IconShare,
   IconSoundOff,
   IconSoundOn,
   IconSparkles,
@@ -151,6 +156,25 @@ const DEMO_CARDS: Record<string, CardRow> = {
     },
     snowCabinSpec(),
   ),
+  'demo-christmas': makeDemoCard(
+    -6,
+    'demo-christmas',
+    {
+      name: '顾星晚',
+      title: '空间美学策展 · 节日主理人',
+      bio: '红绿冷杉灯火正暖，星尘轻扬。祝你圣诞快乐，欢迎点击圣诞树触发祝福彩蛋！',
+      mbti: 'ENFJ',
+      accessory: '',
+      website: 'https://xmas.example.com',
+      links: [
+        { type: 'wechat', label: '微信', url: 'xmas_wonderland_3d' },
+        { type: 'website', label: '圣诞特展', url: 'https://xmas.example.com' },
+        { type: 'email', label: '邮箱', url: 'mailto:merry@xmas.example.com' },
+      ],
+      photoCount: 0,
+    },
+    christmasVillageSpec(),
+  ),
 }
 
 function isWechatLink(link: { type: string; url: string }): boolean {
@@ -226,6 +250,11 @@ export function CardViewerPage({ slug }: { slug: string }) {
   const [hintShown, setHintShown] = useState(true)
   const [toast, setToast] = useState<string | null>(null)
   const [, setClockTick] = useState(0)
+  const [posterOpen, setPosterOpen] = useState(false)
+  const [posterFormat, setPosterFormat] = useState<PosterFormat>('landscape')
+  const [posterDataUrl, setPosterDataUrl] = useState<string | null>(null)
+  const [posterBusy, setPosterBusy] = useState(false)
+  const canvasHostRef = useRef<HTMLDivElement>(null)
   const toastTimerRef = useRef<number | null>(null)
   const { enabled: soundOn, toggleSound, syncAmbient, stopAmbient } = useSceneSound()
 
@@ -248,9 +277,10 @@ export function CardViewerPage({ slug }: { slug: string }) {
     const demo = DEMO_CARDS[slug]
     if (demo) {
       const qIdx = location.hash.indexOf('?')
-      const qParams = qIdx >= 0 ? new URLSearchParams(location.hash.slice(qIdx + 1)) : null
-      const moodQuery = qParams?.get('mood') ?? null
-      const autoMoodQuery = qParams?.get('autoMood') === '1'
+      const hashParams = qIdx >= 0 ? new URLSearchParams(location.hash.slice(qIdx + 1)) : null
+      const searchParams = new URLSearchParams(location.search)
+      const moodQuery = searchParams.get('mood') ?? hashParams?.get('mood') ?? null
+      const autoMoodQuery = (searchParams.get('autoMood') ?? hashParams?.get('autoMood')) === '1'
       if ((moodQuery || autoMoodQuery) && demo.published_spec) {
         const nextSpec = JSON.parse(JSON.stringify(demo.published_spec)) as typeof demo.published_spec
         if (autoMoodQuery) {
@@ -306,6 +336,16 @@ export function CardViewerPage({ slug }: { slug: string }) {
     syncAmbient(activeTpl, activeDark)
   }, [card, parsedSpec, activeTpl, activeDark, soundOn, syncAmbient])
 
+  const cardDisplayName = (card?.published_profile as ProfileData | null | undefined)?.name?.trim()
+  useEffect(() => {
+    if (!cardDisplayName) return
+    const prevTitle = document.title
+    document.title = `${cardDisplayName} 的 3D 名片`
+    return () => {
+      document.title = prevTitle
+    }
+  }, [cardDisplayName])
+
   if (loading) {
     return <div className="viewer"><div className="loading-screen">正在加载名片…</div></div>
   }
@@ -341,13 +381,41 @@ export function CardViewerPage({ slug }: { slug: string }) {
   const sceneTheme = resolveSceneTheme(parsed.spec)
   const isDark = sceneTheme.isDark
   const tplIdx = Math.max(0, templatePresets.findIndex((t) => t.id === parsed.spec.template))
-  const publicUrl = withShareCode(location.href.split('#')[0] + '#/card/' + slug)
+  const publicUrl = buildCardUrl(slug)
 
   // 公开链接只放行安全协议（FR-5 / FR-28），微信单独做复制交互
   const allLinks = cardProfile.links ?? []
   const wechatLinks = allLinks.filter(isWechatLink)
   const safeLinks = allLinks.filter(isSafeUrlLink)
   const hasWebgl = hasWebGL()
+
+  async function renderPosterModal(fmt: PosterFormat) {
+    setPosterOpen(true)
+    setPosterFormat(fmt)
+    setPosterBusy(true)
+    try {
+      const sourceCanvas = canvasHostRef.current?.querySelector('canvas') ?? null
+      const qrDataUrl = await QRCode.toDataURL(publicUrl, {
+        width: 320,
+        margin: 1,
+        errorCorrectionLevel: 'M',
+      })
+      const dataUrl = await generateSharePoster({
+        sourceCanvas,
+        profile: cardProfile,
+        spec: parsed.spec,
+        qrDataUrl,
+        isPreview: false,
+        format: fmt,
+      })
+      setPosterDataUrl(dataUrl)
+    } catch (err) {
+      showToast(`海报生成失败：${errorMessage(err)}`)
+      setPosterOpen(false)
+    } finally {
+      setPosterBusy(false)
+    }
+  }
 
   return (
     <div className={isDark ? 'viewer viewer-dark' : 'viewer'}>
@@ -433,6 +501,14 @@ export function CardViewerPage({ slug }: { slug: string }) {
         <button
           type="button"
           className="action-pill"
+          onClick={() => void renderPosterModal(posterFormat)}
+        >
+          <IconShare size={14} />
+          <span>分享海报</span>
+        </button>
+        <button
+          type="button"
+          className="action-pill"
           onClick={() => {
             downloadVCard(profile, publicUrl)
             showToast('已生成通讯录名片 (.vcf)，可导入手机联系人')
@@ -443,7 +519,7 @@ export function CardViewerPage({ slug }: { slug: string }) {
         </button>
       </div>
 
-      <div className="canvas-host">
+      <div className="canvas-host" ref={canvasHostRef}>
         {hasWebgl && parsed.spec ? (
           <SceneErrorBoundary
             fallback={<StaticFallback profile={cardProfile} spec={parsed.spec} onCopyWechat={copyWechat} />}
@@ -489,6 +565,19 @@ export function CardViewerPage({ slug }: { slug: string }) {
           <a href={profile.website} target="_blank" rel="noopener noreferrer">个人网站</a>
         )}
       </div>
+
+      <SharePosterModal
+        open={posterOpen}
+        format={posterFormat}
+        dataUrl={posterDataUrl}
+        busy={posterBusy}
+        isPreview={false}
+        shareUrl={publicUrl}
+        filenameBase={profile.name || slug}
+        onFormatChange={(fmt) => void renderPosterModal(fmt)}
+        onClose={() => setPosterOpen(false)}
+        onFeedback={showToast}
+      />
     </div>
   )
 }

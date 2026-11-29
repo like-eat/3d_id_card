@@ -1534,3 +1534,161 @@ export function makeCabinWallTexture(): { map: THREE.CanvasTexture; emissiveMap:
   emissiveMap.colorSpace = THREE.SRGBColorSpace
   return { map, emissiveMap }
 }
+
+/** 24. 写实圣诞深松绿冷杉针叶枝簇透明贴图（保留 75%+ 浓郁圣诞绿，枝梢覆着轻薄柔和白雪） */
+export function makeChristmasPineBranchTexture(): THREE.CanvasTexture {
+  const size = 256
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = size
+  const ctx = canvas.getContext('2d')!
+  ctx.clearRect(0, 0, size, size)
+
+  const cx = size / 2
+  const cy = size / 2
+  const rnd = mulberry32(122501)
+  const mainBranches = 16
+
+  for (let b = 0; b < mainBranches; b++) {
+    const baseAngle = (b / mainBranches) * Math.PI * 2 + (rnd() - 0.5) * 0.2
+    const len = size * (0.35 + rnd() * 0.13)
+
+    const steps = 26
+    for (let s = 2; s <= steps; s++) {
+      const t = s / steps
+      const bx = cx + Math.cos(baseAngle) * len * t
+      const by = cy + Math.sin(baseAngle) * len * t
+      const needleLen = (1 - t * 0.5) * 16 + rnd() * 6
+
+      for (const side of [-1, 1]) {
+        const na = baseAngle + side * (0.46 + rnd() * 0.34)
+        const nx = bx + Math.cos(na) * needleLen
+        const ny = by + Math.sin(na) * needleLen
+        const r = Math.round(12 + t * 20 + rnd() * 7)
+        const g = Math.round(48 + t * 44 + rnd() * 14)
+        const bl = Math.round(20 + t * 18 + rnd() * 7)
+        ctx.strokeStyle = `rgb(${r},${g},${bl})`
+        ctx.lineWidth = 2.1 + (1 - t) * 1.4
+        ctx.lineCap = 'round'
+        ctx.beginPath()
+        ctx.moveTo(bx, by)
+        ctx.lineTo(nx, ny)
+        ctx.stroke()
+
+        // 外缘针叶轻薄落雪（保留内侧与下层浓绿）
+        if (t > 0.54 && rnd() < 0.42) {
+          ctx.strokeStyle = rnd() < 0.7 ? 'rgba(246, 251, 255, 0.92)' : 'rgba(226, 240, 252, 0.84)'
+          ctx.lineWidth = 2.0 + rnd() * 0.8
+          ctx.beginPath()
+          ctx.moveTo((bx + nx) * 0.46, (by + ny) * 0.46 - 0.6)
+          ctx.lineTo(nx, ny - 0.6)
+          ctx.stroke()
+        }
+      }
+    }
+
+    // 枝尖点缀轻柔薄雪片（不过厚、不压住绿针叶）
+    if (rnd() < 0.78) {
+      const tx = cx + Math.cos(baseAngle) * len * (0.76 + rnd() * 0.08)
+      const ty = cy + Math.sin(baseAngle) * len * (0.76 + rnd() * 0.08)
+      ctx.fillStyle = 'rgba(244, 250, 255, 0.86)'
+      ctx.beginPath()
+      ctx.ellipse(tx, ty, 7.8, 3.8, baseAngle, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+
+  const core = ctx.createRadialGradient(cx, cy, 4, cx, cy, size * 0.24)
+  core.addColorStop(0, 'rgba(12, 42, 22, 0.96)')
+  core.addColorStop(0.6, 'rgba(18, 62, 32, 0.45)')
+  core.addColorStop(1, 'rgba(20, 72, 36, 0)')
+  ctx.fillStyle = core
+  ctx.beginPath()
+  ctx.arc(cx, cy, size * 0.24, 0, Math.PI * 2)
+  ctx.fill()
+
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+/** 25. 柔和径向发光光晕贴图（用于暖金微粒灯串、白色粒子雪花与上升金色星尘） */
+export function makeSoftGlowSpriteTexture(): THREE.CanvasTexture {
+  const size = 128
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = size
+  const ctx = canvas.getContext('2d')!
+  ctx.clearRect(0, 0, size, size)
+
+  const cx = size / 2
+  const grad = ctx.createRadialGradient(cx, cx, 0, cx, cx, cx)
+  grad.addColorStop(0, 'rgba(255, 255, 255, 1)')
+  grad.addColorStop(0.28, 'rgba(255, 255, 255, 0.82)')
+  grad.addColorStop(0.55, 'rgba(255, 255, 255, 0.45)')
+  grad.addColorStop(1, 'rgba(255, 255, 255, 0)')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, size, size)
+
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
+/** 26. 写实蓬松积雪漫反射 + 深风吹雪纹法线 + 冰晶微闪粗糙度纹理（整张无缝覆盖，消除平铺接缝） */
+export function makeChristmasSnowTextures(): {
+  map: THREE.CanvasTexture
+  normalMap: THREE.DataTexture
+  roughnessMap: THREE.CanvasTexture
+} {
+  const size = 512
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = size
+  const ctx = canvas.getContext('2d')!
+  const img = ctx.createImageData(size, size)
+
+  const rCanvas = document.createElement('canvas')
+  rCanvas.width = rCanvas.height = size
+  const rCtx = rCanvas.getContext('2d')!
+  const rImg = rCtx.createImageData(size, size)
+
+  const heights = new Float32Array(size * size)
+  const rnd = mulberry32(122599)
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size
+      const v = y / size
+      const drift = fbm(u * 10 + Math.sin(v * Math.PI * 3) * 0.45, v * 14, 709, 4)
+      const powder = fbm(u * 38, v * 38, 941, 3)
+      const sparkle = rnd() > 0.985
+      const h = drift * 0.72 + powder * 0.28
+      heights[y * size + x] = h
+
+      const base = THREE.MathUtils.clamp(235 + drift * 15 + powder * 8 + (sparkle ? 18 : 0), 218, 255)
+      const idx = (y * size + x) * 4
+      img.data[idx] = Math.round(THREE.MathUtils.clamp(base * 0.955, 0, 255))
+      img.data[idx + 1] = Math.round(THREE.MathUtils.clamp(base * 0.985, 0, 255))
+      img.data[idx + 2] = Math.round(base)
+      img.data[idx + 3] = 255
+
+      const roughVal = sparkle ? 36 : Math.round(202 + powder * 35)
+      rImg.data[idx] = roughVal
+      rImg.data[idx + 1] = roughVal
+      rImg.data[idx + 2] = roughVal
+      rImg.data[idx + 3] = 255
+    }
+  }
+  ctx.putImageData(img, 0, 0)
+  rCtx.putImageData(rImg, 0, 0)
+
+  const map = new THREE.CanvasTexture(canvas)
+  map.wrapS = map.wrapT = THREE.ClampToEdgeWrapping
+  map.colorSpace = THREE.SRGBColorSpace
+
+  const normalMap = heightToNormalTexture(heights, size, 3.8)
+  normalMap.wrapS = normalMap.wrapT = THREE.ClampToEdgeWrapping
+
+  const roughnessMap = new THREE.CanvasTexture(rCanvas)
+  roughnessMap.wrapS = roughnessMap.wrapT = THREE.ClampToEdgeWrapping
+
+  return { map, normalMap, roughnessMap }
+}

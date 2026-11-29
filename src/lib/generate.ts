@@ -18,7 +18,7 @@ function systemPrompt(): string {
     '你是 3D 名片场景规划器。根据用户照片输出一个 JSON 的 SceneSpec，用于驱动固定的 Three.js 渲染引擎。',
     `严格输出 JSON 对象，不包含任何解释文字。schemaVersion 固定为 "${SCHEMA_VERSION}"。`,
     `template 只能是已注册模板之一：${TEMPLATES.join(', ')}。`,
-    '场景选择：提到海边/沙滩/大海用 "coast"；提到科技/城市/夜景/霓虹用 "city"；提到樱花/庭院/和风/粉色用 "sakura_garden"；提到雪山/木屋/冬日/下雪用 "snow_cabin"；森林/山地/草原用 "mountain_forest"。',
+    '场景选择：提到海边/沙滩/大海用 "coast"；提到科技/城市/夜景/霓虹用 "city"；提到樱花/庭院/和风/粉色用 "sakura_garden"；提到雪山/木屋/冬日/下雪用 "snow_cabin"；提到圣诞/圣诞树/平安夜/节日用 "christmas_village"；森林/山地/草原用 "mountain_forest"。',
     'palette 包含 primary/secondary/surface/accent 四个 #RRGGBB 颜色，来自照片主色。',
     'environment.terrain: kind 固定 "heightfield"，amplitude 0.1–1.2，roughness 0.2–0.9。',
     'environment.terrain.bumps: 地形雕塑控制点数组（最多 8 个，可为空数组 []），每项 {x, y, radius, height}：x∈[-1,1]（-1 最左 1 最右）、y∈[-1,1]（-1 最下 1 最上）、radius 0.15–1.4、height -0.6–0.8（正=隆起，负=凹陷）。',

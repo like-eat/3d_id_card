@@ -19,6 +19,12 @@ import {
   mulberry32,
   smoothstep,
 } from './proceduralTextures'
+import {
+  CARD_CORNER_RADIUS,
+  makeRoundedCardCoreGeometry,
+  makeRoundedCardPlaneGeometry,
+  roundedCardEdgeDist,
+} from './roundedCardGeometry'
 
 export const COAST_CARD_W = 3.2
 export const COAST_CARD_H = COAST_CARD_W / 1.586
@@ -27,24 +33,26 @@ const SEA_LEVEL = 0.066
 
 type Quality = 'low' | 'medium' | 'high'
 
-/** 扩大的有机海岸线距离场：> 0.04 即为广阔海湾（约占卡片右半侧 45%） */
-function shoreCoord(lx: number, ly: number): number {
+/** 扩大的有机海岸线距离场：正面占右半侧 ~45%，背面避开左下二维码占据右侧 ~40% */
+function shoreCoord(lx: number, ly: number, side: 1 | -1 = 1): number {
   const curve = Math.sin(lx * 1.65 + 0.4) * 0.12 + Math.cos(ly * 2.1 - 0.5) * 0.09
-  return (lx + 0.08) * 0.56 + (ly + 0.22) * 0.44 + curve
+  if (side === 1) {
+    return (lx + 0.08) * 0.56 + (ly + 0.22) * 0.44 + curve
+  }
+  return (lx - 0.36) * 0.72 + (ly + 0.04) * 0.24 + curve
 }
 
-/** 柔和自然的双面海岛沙滩高度（平滑沉入浅海，无生硬沙崖） */
+/** 柔和自然的双面海岛沙滩高度（正背面右侧均平滑沉入浅海，无生硬沙崖） */
 export function coastSurfaceZ(lx: number, ly: number, spec: SceneSpec, side: 1 | -1): number {
-  const dx = COAST_CARD_W / 2 - Math.abs(lx)
-  const dy = COAST_CARD_H / 2 - Math.abs(ly)
-  const edgeFade = smoothstep(Math.min(dx, dy) / 0.18)
+  const edgeD = Math.max(0, roundedCardEdgeDist(lx, ly, COAST_CARD_W, COAST_CARD_H))
+  const edgeFade = smoothstep(edgeD / 0.18)
 
   const seed = side === 1 ? 6101 : 7202
   const gentleRipple = (fbm(lx * 1.3 + 3.4, ly * 1.3 + 2.7, seed, 3) - 0.5) * 0.045
 
   let z = 0.1
   if (side === 1) {
-    const sh = shoreCoord(lx, ly)
+    const sh = shoreCoord(lx, ly, 1)
     // 陆地柔和隆起 -> 海岸线平滑过渡 -> 浅海海底平缓下沉
     const landSlope = smoothstep((-sh + 0.26) / 0.55)
     z = 0.012 + landSlope * 0.145 + gentleRipple * landSlope
@@ -55,10 +63,12 @@ export function coastSurfaceZ(lx: number, ly: number, spec: SceneSpec, side: 1 |
     const loungeFlat = 1 - smoothstep((Math.hypot((lx + 0.08) / 0.45, (ly + 0.3) / 0.36) - 0.5) / 0.45)
     z = THREE.MathUtils.lerp(z, 0.115, loungeFlat * 0.72)
   } else {
-    // 背面：舒缓海岛沙丘，左下二维码区平整
-    const duneA = Math.exp(-(((lx - 0.72) / 0.76) ** 2 + ((ly - 0.38) / 0.62) ** 2))
-    const duneB = Math.exp(-(((lx + 0.92) / 0.65) ** 2 + ((ly - 0.48) / 0.52) ** 2))
-    z = 0.045 + (duneA * 0.16 + duneB * 0.14 + gentleRipple * 0.7)
+    // 背面：左侧沙滩沙丘 + 左下二维码平整区，右侧平滑沉入海湾
+    const sh = shoreCoord(lx, ly, -1)
+    const landSlope = spec.environment.water.enabled ? smoothstep((-sh + 0.24) / 0.52) : 1
+    const duneA = Math.exp(-(((lx + 0.92) / 0.65) ** 2 + ((ly - 0.48) / 0.52) ** 2))
+    const duneB = Math.exp(-(((lx - 0.06) / 0.58) ** 2 + ((ly - 0.52) / 0.48) ** 2))
+    z = 0.012 + landSlope * (0.125 + duneA * 0.11 + duneB * 0.08 + gentleRipple * 0.7)
     const qrFlat = 1 - smoothstep((Math.hypot((lx + 1.04) / 0.58, (ly + 0.46) / 0.54) - 0.65) / 0.45)
     z = THREE.MathUtils.lerp(z, 0.018, qrFlat)
   }
@@ -99,7 +109,7 @@ function CoastTerrain({
   const geo = useMemo(() => {
     const segX = quality === 'low' ? 52 : 84
     const segY = quality === 'low' ? 34 : 56
-    const g = new THREE.PlaneGeometry(COAST_CARD_W, COAST_CARD_H, segX, segY)
+    const g = makeRoundedCardPlaneGeometry(COAST_CARD_W, COAST_CARD_H, segX, segY)
     const pos = g.attributes.position as THREE.BufferAttribute
     const colors = new Float32Array(pos.count * 3)
     const tmp = new THREE.Color()
@@ -117,8 +127,8 @@ function CoastTerrain({
       const patch = fbm(lx * 1.5 + 1.2, ly * 1.5 + 4.3, side === 1 ? 303 : 404, 3)
       tmp.copy(warmSand).lerp(drySand, smoothstep(patch))
 
-      if (side === 1 && spec.environment.water.enabled) {
-        const sh = shoreCoord(lx, ly)
+      if (spec.environment.water.enabled) {
+        const sh = shoreCoord(lx, ly, side)
         // 紧贴水岸的真实湿沙带
         const wet = smoothstep((sh + 0.09) / 0.16)
         tmp.lerp(wetSand, wet * 0.65)
@@ -286,11 +296,11 @@ function BeachLoungeSet({ side, spec }: { side: 1 | -1; spec: SceneSpec }) {
     [],
   )
 
-  // 正面：沙滩中前偏右，面朝广阔海湾；背面：右上偏中镜像点缀
-  const cx = side === 1 ? -0.02 : 0.38
-  const cy = side === 1 ? -0.32 : 0.22
+  // 正面：沙滩中前偏右；背面：中上干燥金沙上，面向右侧海湾
+  const cx = side === 1 ? -0.02 : -0.02
+  const cy = side === 1 ? -0.32 : 0.26
   const z = THIN_T / 2 + coastSurfaceZ(cx, cy, spec, side) - 0.004
-  const facing = side === 1 ? -0.58 : -2.4
+  const facing = side === 1 ? -0.58 : -0.78
   const isMoon = resolveSceneTheme(spec).mood.id === 'coast_moonbay'
 
   useFrame(({ clock }) => {
@@ -512,11 +522,11 @@ function RealisticFeatherPalms({ side, spec }: { side: 1 | -1; spec: SceneSpec }
       { x: 0.62, y: -0.74, s: 0.82, rot: 2.2 },
     ]
     const backList = [
-      { x: 1.12, y: 0.48, s: 0.96, rot: 2.6 },
-      { x: 0.82, y: 0.64, s: 0.8, rot: 1.9 },
-      { x: -1.18, y: 0.56, s: 0.86, rot: -0.5 },
-      { x: 1.2, y: -0.38, s: 0.74, rot: 2.1 },
-      { x: -0.86, y: 0.68, s: 0.7, rot: 0.2 },
+      { x: -1.18, y: 0.56, s: 0.92, rot: -0.45 },
+      { x: -0.86, y: 0.68, s: 0.78, rot: 0.2 },
+      { x: 0.22, y: 0.62, s: 0.86, rot: 2.35 },
+      { x: -0.48, y: 0.68, s: 0.72, rot: 0.45 },
+      { x: -1.26, y: 0.18, s: 0.74, rot: -0.9 },
     ]
     const src = side === 1 ? frontList : backList
     const count = density === 'low' ? 4 : density === 'medium' ? 5 : src.length
@@ -570,8 +580,9 @@ function CoastRocks({ side, spec }: { side: 1 | -1; spec: SceneSpec }) {
             { cx: 0.05, cy: 0.42, n: 4, scale: 0.68 }, // 半浸浅滩礁石
           ]
         : [
-            { cx: 1.04, cy: 0.5, n: 5, scale: 0.9 },
             { cx: -1.1, cy: 0.54, n: 4, scale: 0.78 },
+            { cx: 0.62, cy: 0.44, n: 4, scale: 0.7 }, // 背面浅海礁石
+            { cx: 0.8, cy: -0.48, n: 4, scale: 0.76 },
           ]
     const out: { x: number; y: number; z: number; sx: number; sy: number; sz: number; rot: number; c: string }[] = []
     for (const cl of clusters) {
@@ -620,7 +631,7 @@ function CoastRocks({ side, spec }: { side: 1 | -1; spec: SceneSpec }) {
 
 /* ---------------- 6. 超写实广阔海湾（蓝天白云反射 + 水下焦散 + 蕾丝白浪泡沫） ---------------- */
 
-function RealisticBayOcean({ spec }: { spec: SceneSpec }) {
+function RealisticBayOcean({ side = 1, spec }: { side?: 1 | -1; spec: SceneSpec }) {
   const matRef = useRef<THREE.ShaderMaterial>(null)
   const skyTex = useMemo(() => makeLakeReflectionSkyTexture(), [])
   useEffect(() => () => skyTex.dispose(), [skyTex])
@@ -632,6 +643,7 @@ function RealisticBayOcean({ spec }: { spec: SceneSpec }) {
   const uniforms = useMemo(
     () => ({
       uTime: { value: 0 },
+      uSide: { value: side },
       uSkyMap: { value: skyTex },
       uShallow: { value: new THREE.Color('#54cfc7') },
       uTurquoise: { value: new THREE.Color('#239bb5') },
@@ -643,6 +655,10 @@ function RealisticBayOcean({ spec }: { spec: SceneSpec }) {
     }),
     [skyTex],
   )
+
+  useEffect(() => {
+    uniforms.uSide.value = side
+  }, [uniforms, side])
 
   useEffect(() => {
     if (isSunset) {
@@ -672,11 +688,16 @@ function RealisticBayOcean({ spec }: { spec: SceneSpec }) {
     if (matRef.current) matRef.current.uniforms.uTime.value = clock.elapsedTime
   })
 
+  const seaGeo = useMemo(
+    () => makeRoundedCardPlaneGeometry(COAST_CARD_W - 0.01, COAST_CARD_H - 0.01, 64, 44, CARD_CORNER_RADIUS - 0.005),
+    [],
+  )
+  useEffect(() => () => seaGeo.dispose(), [seaGeo])
+
   if (!spec.environment.water.enabled) return null
 
   return (
-    <mesh position={[0, 0, THIN_T / 2 + SEA_LEVEL]}>
-      <planeGeometry args={[COAST_CARD_W - 0.01, COAST_CARD_H - 0.01, 64, 44]} />
+    <mesh geometry={seaGeo} position={[0, 0, THIN_T / 2 + SEA_LEVEL]}>
       <shaderMaterial
         ref={matRef}
         transparent
@@ -699,6 +720,7 @@ function RealisticBayOcean({ spec }: { spec: SceneSpec }) {
         `}
         fragmentShader={`
           uniform float uTime;
+          uniform float uSide;
           uniform sampler2D uSkyMap;
           uniform vec3 uShallow;
           uniform vec3 uTurquoise;
@@ -741,7 +763,9 @@ function RealisticBayOcean({ spec }: { spec: SceneSpec }) {
 
           void main() {
             float curve = sin(vLocal.x * 1.65 + 0.4) * 0.12 + cos(vLocal.y * 2.1 - 0.5) * 0.09;
-            float sh = (vLocal.x + 0.08) * 0.56 + (vLocal.y + 0.22) * 0.44 + curve;
+            float sh = uSide > 0.0
+              ? (vLocal.x + 0.08) * 0.56 + (vLocal.y + 0.22) * 0.44 + curve
+              : (vLocal.x - 0.36) * 0.72 + (vLocal.y + 0.04) * 0.24 + curve;
             if (sh < 0.03) discard;
 
             // 水深分级：近岸极透明浅滩 -> 蒂芙尼青绿 -> 远海深蓝
@@ -983,12 +1007,14 @@ export function CoastDioramaCard({
   qrText: string
   onSculpt?: (x: number, y: number) => void
 }) {
+  const coreGeo = useMemo(() => makeRoundedCardCoreGeometry(COAST_CARD_W, COAST_CARD_H, THIN_T), [])
+  useEffect(() => () => coreGeo.dispose(), [coreGeo])
+
   return (
     <group>
-      {/* 极薄暖沙底芯 */}
-      <mesh>
-        <boxGeometry args={[COAST_CARD_W, COAST_CARD_H, THIN_T]} />
-        <meshStandardMaterial color="#b89b72" roughness={0.92} />
+      {/* 极薄暖沙圆角底芯 */}
+      <mesh geometry={coreGeo}>
+        <meshStandardMaterial color="#b89b72" roughness={0.88} />
       </mesh>
 
       {/* 正面（+Z）：广阔写实海湾、遮阳伞与双木质躺椅、细羽椰林、礁石、贝壳拼字 */}
@@ -1025,21 +1051,22 @@ export function CoastDioramaCard({
         />
       </group>
 
-      {/* 背面（绕 X 轴翻转 180°）：镜像海岛 + 躺椅遮阳伞 + 精细贝壳二维码 */}
+      {/* 背面（绕 X 轴翻转 180°）：左沙右海 + 躺椅遮阳伞 + 精细贝壳二维码 */}
       <group rotation={[Math.PI, 0, 0]}>
         <CoastTerrain side={-1} spec={spec} quality={quality} />
         <BeachLoungeSet side={-1} spec={spec} />
         <RealisticFeatherPalms side={-1} spec={spec} />
         <CoastRocks side={-1} spec={spec} />
+        <RealisticBayOcean side={-1} spec={spec} />
         <CoastQrPebbles text={qrText} spec={spec} />
         <CoastShellName
           side={-1}
           text={profile.title || profile.name || 'Zilin'}
           spec={spec}
           quality={quality}
-          box={{ cx: 0.36, cy: -0.34, w: 1.46, h: 0.35 }}
+          box={{ cx: 0.06, cy: -0.58, w: 1.24, h: 0.34 }}
           seed={702}
-          rotZ={0.26}
+          rotZ={0.2}
         />
       </group>
     </group>

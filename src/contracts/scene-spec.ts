@@ -9,7 +9,7 @@ import { z } from 'zod'
 export const SCHEMA_VERSION = '1.1'
 
 /** 已注册的场景模板（模板名不映射为文件路径） */
-export const TEMPLATES = ['mountain_forest', 'coast', 'city', 'sakura_garden', 'snow_cabin'] as const
+export const TEMPLATES = ['mountain_forest', 'coast', 'city', 'sakura_garden', 'snow_cabin', 'christmas_village'] as const
 export type TemplateId = (typeof TEMPLATES)[number]
 
 export const FOLIAGE_PRESETS = ['pine_grass', 'pine_flower', 'birch_grass'] as const
@@ -219,6 +219,28 @@ export function snowCabinSpec(): SceneSpec {
   return s
 }
 
+export function christmasVillageSpec(): SceneSpec {
+  const s = defaultForestSpec()
+  s.template = 'christmas_village'
+  s.mood = 'xmas_eve'
+  s.palette = {
+    primary: '#144a2a',
+    secondary: '#c81d25',
+    surface: '#eef4fa',
+    accent: '#f5c249',
+  }
+  s.environment.lighting = { preset: 'night', direction: [0.42, 0.92, 0.48], fog: 0.12 }
+  s.environment.terrain = {
+    kind: 'heightfield',
+    amplitude: 0.34,
+    roughness: 0.46,
+    bumps: [{ x: -0.58, y: 0.32, radius: 0.55, height: 0.24 }],
+  }
+  s.environment.water = { enabled: false, level: 0.1, reflectionQuality: 'low' }
+  s.environment.foliage = { preset: 'pine_grass', density: 'medium' }
+  return s
+}
+
 /** 手动模板选择列表（拍同款） */
 export const templatePresets: { id: TemplateId; label: string; desc: string; make: () => SceneSpec }[] = [
   { id: 'mountain_forest', label: '晨雾森林', desc: '晨光薄雾 · 左丘右湖', make: morningForestSpec },
@@ -226,6 +248,7 @@ export const templatePresets: { id: TemplateId; label: string; desc: string; mak
   { id: 'city', label: '未来科技', desc: '量子核芯 · 全息电路', make: neonCitySpec },
   { id: 'sakura_garden', label: '樱花庭院', desc: '漫天樱雨 · 锦鲤青池', make: sakuraGardenSpec },
   { id: 'snow_cabin', label: '雪山木屋', desc: '冬日雪松 · 暖灯原木', make: snowCabinSpec },
+  { id: 'christmas_village', label: '圣诞奇境', desc: '红绿冷杉 · 暖灯星尘', make: christmasVillageSpec },
 ]
 
 /** 深拷贝一份模板场景（避免共享引用） */

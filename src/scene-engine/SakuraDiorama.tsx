@@ -18,6 +18,11 @@ import {
   mulberry32,
   smoothstep,
 } from './proceduralTextures'
+import {
+  makeRoundedCardCoreGeometry,
+  makeRoundedCardPlaneGeometry,
+  roundedCardEdgeDist,
+} from './roundedCardGeometry'
 
 export const SAKURA_CARD_W = 3.2
 export const SAKURA_CARD_H = SAKURA_CARD_W / 1.586
@@ -46,9 +51,8 @@ function gravelPathFactor(lx: number, ly: number): number {
 }
 
 export function sakuraSurfaceZ(lx: number, ly: number, spec: SceneSpec, side: 1 | -1): number {
-  const dx = SAKURA_CARD_W / 2 - Math.abs(lx)
-  const dy = SAKURA_CARD_H / 2 - Math.abs(ly)
-  const edgeFade = smoothstep(Math.min(dx, dy) / 0.2)
+  const edgeD = Math.max(0, roundedCardEdgeDist(lx, ly, SAKURA_CARD_W, SAKURA_CARD_H))
+  const edgeFade = smoothstep(edgeD / 0.2)
 
   const seed = side === 1 ? 5211 : 8329
   const amp = spec.environment.terrain.amplitude * 0.42
@@ -107,7 +111,7 @@ function SakuraTerrain({
   const geo = useMemo(() => {
     const segX = quality === 'low' ? 48 : 80
     const segY = quality === 'low' ? 32 : 52
-    const g = new THREE.PlaneGeometry(SAKURA_CARD_W, SAKURA_CARD_H, segX, segY)
+    const g = makeRoundedCardPlaneGeometry(SAKURA_CARD_W, SAKURA_CARD_H, segX, segY)
     const pos = g.attributes.position as THREE.BufferAttribute
     const colors = new Float32Array(pos.count * 3)
     const tmp = new THREE.Color()
@@ -176,94 +180,7 @@ function SakuraTerrain({
   )
 }
 
-/* ---------------- 2. 柔绒日式青苔细草丝 ---------------- */
-
-function MossCarpet({ side, spec, quality }: { side: 1 | -1; spec: SceneSpec; quality: Quality }) {
-  const ref = useRef<THREE.InstancedMesh>(null)
-  const count = useMemo(() => {
-    const base = quality === 'low' ? 3200 : quality === 'medium' ? 6200 : 9500
-    return Math.round(base * DENSITY_FACTOR[spec.environment.foliage.density])
-  }, [quality, spec.environment.foliage.density])
-
-  const bladeGeo = useMemo(() => {
-    const g = new THREE.BufferGeometry()
-    const verts = new Float32Array([
-      -0.005, 0, 0,
-       0.005, 0, 0,
-       0.0035, 0.008, 0.036,
-      -0.0035, 0.008, 0.036,
-       0.0, 0.022, 0.072,
-    ])
-    const indices = [0, 1, 2, 0, 2, 3, 3, 2, 4]
-    const colors = new Float32Array([
-      0.26, 0.34, 0.2,
-      0.26, 0.34, 0.2,
-      0.66, 0.82, 0.48,
-      0.66, 0.82, 0.48,
-      1.02, 1.12, 0.72,
-    ])
-    g.setAttribute('position', new THREE.BufferAttribute(verts, 3))
-    g.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-    g.setIndex(indices)
-    g.computeVertexNormals()
-    return g
-  }, [])
-
-  const places = useMemo(() => {
-    const rnd = mulberry32(side === 1 ? 21011 : 31022)
-    const out: { x: number; y: number; z: number; sx: number; sz: number; rot: number; lean: number; tone: number }[] = []
-    let tries = count * 3
-    while (out.length < count && tries-- > 0) {
-      const x = (rnd() - 0.5) * (SAKURA_CARD_W - 0.04)
-      const y = (rnd() - 0.5) * (SAKURA_CARD_H - 0.04)
-      if (side === 1 && spec.environment.water.enabled && pondDist(x, y) < 0.98) continue
-      if (side === 1 && gravelPathFactor(x, y) > 0.45 && rnd() < 0.88) continue
-      if (side === -1 && x < -0.52 && y < -0.02 && rnd() < 0.9) continue
-      const z = sakuraSurfaceZ(x, y, spec, side)
-      out.push({
-        x,
-        y,
-        z,
-        sx: 0.75 + rnd() * 0.5,
-        sz: 0.72 + rnd() * 0.65,
-        rot: rnd() * Math.PI * 2,
-        lean: 0.16 + rnd() * 0.42,
-        tone: rnd(),
-      })
-    }
-    return out
-  }, [count, side, spec])
-
-  useLayoutEffect(() => {
-    const mesh = ref.current
-    if (!mesh) return
-    const dummy = new THREE.Object3D()
-    const col = new THREE.Color()
-    const cDeep = new THREE.Color('#345227')
-    const cBright = new THREE.Color('#6b8f43')
-
-    places.forEach((p, i) => {
-      dummy.position.set(p.x, p.y, THIN_T / 2 + p.z - 0.005)
-      dummy.rotation.set(p.lean * 0.4, p.lean * 0.3, p.rot)
-      dummy.scale.set(p.sx, p.sx, p.sz)
-      dummy.updateMatrix()
-      mesh.setMatrixAt(i, dummy.matrix)
-      col.copy(cDeep).lerp(cBright, p.tone)
-      mesh.setColorAt(i, col)
-    })
-    mesh.instanceMatrix.needsUpdate = true
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-  }, [places])
-
-  if (places.length === 0) return null
-  return (
-    <instancedMesh ref={ref} args={[bladeGeo, undefined, places.length]} receiveShadow>
-      <meshStandardMaterial vertexColors roughness={0.92} side={THREE.DoubleSide} />
-    </instancedMesh>
-  )
-}
-
-/* ---------------- 3. 盘曲苍劲的 3D 立体樱花树冠 ---------------- */
+/* ---------------- 2. 盘曲苍劲的 3D 立体樱花树冠 ---------------- */
 
 interface SakuraTreeDef {
   bx: number
@@ -902,34 +819,45 @@ function KoiPond({ spec }: { spec: SceneSpec }) {
   )
 }
 
-/* ---------------- 6. 飘落樱花花瓣粒子 ---------------- */
+/* ---------------- 6. 天降漫天樱花飞雪粒子 ---------------- */
 
 function FallingSakuraPetals({ spec, quality }: { spec: SceneSpec; quality: Quality }) {
   const ref = useRef<THREE.InstancedMesh>(null)
   const petalTex = useMemo(() => makeSakuraPetalTexture(), [])
   useEffect(() => () => petalTex.dispose(), [petalTex])
 
-  const count = quality === 'low' ? 55 : quality === 'medium' ? 88 : 125
+  const count = useMemo(() => {
+    const base = quality === 'low' ? 140 : quality === 'medium' ? 220 : 300
+    return Math.round(base * DENSITY_FACTOR[spec.environment.foliage.density])
+  }, [quality, spec.environment.foliage.density])
+
   const particles = useMemo(() => {
     const rnd = mulberry32(7717)
     return Array.from({ length: count }, () => ({
-      x: (rnd() - 0.5) * (SAKURA_CARD_W - 0.18),
-      y: (rnd() - 0.5) * (SAKURA_CARD_H - 0.18),
+      x: (rnd() - 0.5) * (SAKURA_CARD_W + 0.55),
+      y: (rnd() - 0.5) * (SAKURA_CARD_H + 0.55),
       phase: rnd(),
-      speed: 0.12 + rnd() * 0.12,
-      sway: 0.05 + rnd() * 0.06,
-      rotSpeed: (rnd() - 0.5) * 2.5,
-      s: 0.75 + rnd() * 0.6,
-      ci: Math.floor(rnd() * 3),
+      speed: 0.085 + rnd() * 0.11,
+      sway: 0.07 + rnd() * 0.09,
+      driftX: (rnd() - 0.35) * 0.16,
+      driftY: (rnd() - 0.5) * 0.12,
+      rotSpeed: (rnd() - 0.5) * 2.8,
+      s: 0.65 + rnd() * 0.72,
+      ci: Math.floor(rnd() * 4),
     }))
-  }, [count, spec.template])
+  }, [count])
 
   const dummy = useMemo(() => new THREE.Object3D(), [])
 
   useLayoutEffect(() => {
     const mesh = ref.current
     if (!mesh) return
-    const palette = [new THREE.Color('#ffd6e4'), new THREE.Color('#ffb3ca'), new THREE.Color('#fff0f5')]
+    const palette = [
+      new THREE.Color('#ffdbe8'),
+      new THREE.Color('#ffb4ce'),
+      new THREE.Color('#fff2f7'),
+      new THREE.Color('#ffc6db'),
+    ]
     particles.forEach((p, i) => mesh.setColorAt(i, palette[p.ci]))
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
   }, [particles])
@@ -941,12 +869,20 @@ function FallingSakuraPetals({ spec, quality }: { spec: SceneSpec; quality: Qual
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i]
       const progress = (p.phase + t * p.speed) % 1
-      const z = 0.65 - progress * 0.56
-      const px = p.x + Math.sin(t * 1.4 + p.phase * 12) * p.sway
-      const py = p.y + Math.cos(t * 1.1 + p.phase * 9) * p.sway
+      // 从高空 z=1.28 如初雪般缓缓飘落至地面 z=0.05
+      const z = 1.28 - progress * 1.23
+      const fadeIn = smoothstep(progress / 0.12)
+      const fadeOut = 1 - smoothstep((progress - 0.86) / 0.14)
+      const scaleEnv = Math.min(fadeIn, fadeOut)
+      const px = p.x + Math.sin(t * 1.3 + p.phase * 14) * p.sway + p.driftX * progress
+      const py = p.y + Math.cos(t * 1.05 + p.phase * 11) * p.sway + p.driftY * progress
       dummy.position.set(px, py, z)
-      dummy.rotation.set(t * p.rotSpeed, t * 0.7, p.phase * 6 + t)
-      dummy.scale.setScalar(p.s)
+      dummy.rotation.set(
+        t * p.rotSpeed + p.phase * 4,
+        t * 0.85 + p.phase * 3,
+        p.phase * 6 + t * 1.1,
+      )
+      dummy.scale.setScalar(Math.max(0.01, p.s * scaleEnv))
       dummy.updateMatrix()
       mesh.setMatrixAt(i, dummy.matrix)
     }
@@ -957,14 +893,14 @@ function FallingSakuraPetals({ spec, quality }: { spec: SceneSpec; quality: Qual
 
   return (
     <instancedMesh ref={ref} args={[undefined, undefined, count]}>
-      <planeGeometry args={[0.028, 0.028]} />
+      <planeGeometry args={[0.048, 0.048]} />
       <meshStandardMaterial
         map={petalTex}
-        emissive={isNight ? '#ff9ec6' : '#000000'}
+        emissive={isNight ? '#ff9ec6' : '#ffc2d8'}
         emissiveMap={petalTex}
-        emissiveIntensity={isNight ? 0.45 : 0}
-        alphaTest={0.25}
-        roughness={0.65}
+        emissiveIntensity={isNight ? 0.68 : 0.34}
+        alphaTest={0.22}
+        roughness={0.58}
         side={THREE.DoubleSide}
       />
     </instancedMesh>
@@ -1206,19 +1142,19 @@ export function SakuraDioramaCard({
   onSculpt?: (x: number, y: number) => void
 }) {
   const isNight = resolveSceneTheme(spec).mood.id === 'sakura_night'
+  const coreGeo = useMemo(() => makeRoundedCardCoreGeometry(SAKURA_CARD_W, SAKURA_CARD_H, THIN_T), [])
+  useEffect(() => () => coreGeo.dispose(), [coreGeo])
 
   return (
     <group>
-      {/* 极薄暖苔木底芯 */}
-      <mesh>
-        <boxGeometry args={[SAKURA_CARD_W, SAKURA_CARD_H, THIN_T]} />
-        <meshStandardMaterial color="#353028" roughness={0.94} />
+      {/* 极薄暖苔木圆角底芯 */}
+      <mesh geometry={coreGeo}>
+        <meshStandardMaterial color="#353028" roughness={0.9} />
       </mesh>
 
-      {/* 正面（+Z）：立体樱花树冠 + 朱红鸟居 + 石灯笼 + 锦鲤青池 + 落樱 */}
+      {/* 正面（+Z）：立体樱花树冠 + 朱红鸟居 + 石灯笼 + 锦鲤青池 + 漫天落樱 */}
       <group>
         <SakuraTerrain side={1} spec={spec} quality={quality} onSculpt={onSculpt} />
-        <MossCarpet side={1} spec={spec} quality={quality} />
         <RealisticSakuraTrees side={1} spec={spec} quality={quality} />
         <MiniTorii side={1} spec={spec} />
         <StoneLantern side={1} spec={spec} />
@@ -1256,7 +1192,6 @@ export function SakuraDioramaCard({
       {/* 背面（绕 X 轴翻转 180°）：镜像樱花庭院 + 深梅红花瓣二维码 + 斜排花字 */}
       <group rotation={[Math.PI, 0, 0]}>
         <SakuraTerrain side={-1} spec={spec} quality={quality} />
-        <MossCarpet side={-1} spec={spec} quality={quality} />
         <RealisticSakuraTrees side={-1} spec={spec} quality={quality} />
         <MiniTorii side={-1} spec={spec} />
         <StoneLantern side={-1} spec={spec} />

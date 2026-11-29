@@ -14,6 +14,8 @@ const ACCESSORY_QUOTES: Record<string, string[]> = {
   guitar: ['♪ 弹一首轻快的布鲁斯给你', '生活需要一点即兴旋律 🎸', '和弦拨动，好心情起飞'],
   easel: ['用色彩记录微缩世界 🎨', '这一笔留给未来的奇迹', '调色盘已就绪，开始创作'],
   rocket: ['3…2…1… 灵感发射！🚀', '全速推进，奔赴下一站星辰', '推进器已点火，准备起飞'],
+  reindeer: ['叮铃铃~ 圣诞礼物正在派送 🦌', '踏雪而来，祝你平安喜乐！', '戴着金铃铛为你领路 ✨'],
+  giftbox: ['🎁 拆开一份属于你的冬日惊喜！', '祝你新年与圣诞万事顺意 ✨', '丝带系着满满的好运与祝福'],
 }
 
 /** 通用小火花 / 音符飞溅特效（用于吉他与画架点击彩蛋） */
@@ -799,6 +801,201 @@ function MiniRocket({ burstTrigger }: { burstTrigger: number }) {
   )
 }
 
+/* ---------------- 9. 圣诞麋鹿（写实栗棕毛色 + 金铃红项圈 + 分支鹿角） ---------------- */
+
+function MiniReindeer() {
+  const headRef = useRef<THREE.Group>(null)
+
+  useFrame(({ clock }) => {
+    if (headRef.current) {
+      headRef.current.rotation.x = Math.sin(clock.elapsedTime * 1.8) * 0.05
+    }
+  })
+
+  return (
+    <group>
+      {/* 覆雪冷杉木圆底座 */}
+      <mesh position={[0, 0, 0.008]} rotation={[Math.PI / 2, 0, 0]} receiveShadow castShadow>
+        <cylinderGeometry args={[0.138, 0.148, 0.016, 24]} />
+        <meshStandardMaterial color="#eef5fb" roughness={0.78} />
+      </mesh>
+      <mesh position={[0, 0, 0.004]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[0.146, 0.15, 0.008, 24]} />
+        <meshStandardMaterial color="#593a24" roughness={0.85} />
+      </mesh>
+
+      {/* 写实优雅鹿身（侧身微向 -Y 面向观者） */}
+      <group rotation={[0, 0, -0.35]}>
+        <mesh position={[0, 0, 0.125]} rotation={[0, Math.PI / 2, 0]} scale={[1, 0.9, 1]} castShadow receiveShadow>
+          <capsuleGeometry args={[0.044, 0.105, 8, 14]} />
+          <meshStandardMaterial color="#8f542c" roughness={0.76} />
+        </mesh>
+        {/* 奶油白胸脯与小圆尾 */}
+        <mesh position={[0.052, 0, 0.122]} scale={[0.8, 0.78, 0.9]}>
+          <sphereGeometry args={[0.042, 12, 10]} />
+          <meshStandardMaterial color="#f2e4d2" roughness={0.84} />
+        </mesh>
+        <mesh position={[-0.088, 0, 0.142]}>
+          <sphereGeometry args={[0.018, 10, 10]} />
+          <meshStandardMaterial color="#f6ede2" roughness={0.85} />
+        </mesh>
+
+        {/* 四条修长深棕腿与黑蹄 */}
+        {[
+          [-0.048, -0.022],
+          [-0.048, 0.022],
+          [0.048, -0.022],
+          [0.048, 0.022],
+        ].map(([lx, ly], idx) => (
+          <group key={idx} position={[lx, ly, 0.056]}>
+            <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
+              <cylinderGeometry args={[0.01, 0.008, 0.092, 8]} />
+              <meshStandardMaterial color="#7d4723" roughness={0.78} />
+            </mesh>
+            <mesh position={[0, 0, -0.044]} rotation={[Math.PI / 2, 0, 0]}>
+              <cylinderGeometry args={[0.009, 0.01, 0.012, 8]} />
+              <meshStandardMaterial color="#241a14" roughness={0.5} />
+            </mesh>
+          </group>
+        ))}
+
+        {/* 红色节日项圈 + 拉丝金铃铛 */}
+        <mesh position={[0.062, 0, 0.165]} rotation={[0, 0.45, 0]}>
+          <torusGeometry args={[0.032, 0.008, 8, 18]} />
+          <meshStandardMaterial color="#c81d25" roughness={0.45} />
+        </mesh>
+        <mesh position={[0.088, 0, 0.142]}>
+          <sphereGeometry args={[0.013, 10, 10]} />
+          <meshStandardMaterial color="#f5c249" metalness={0.85} roughness={0.22} />
+        </mesh>
+
+        {/* 脖颈与微抬头部群组 */}
+        <group ref={headRef} position={[0.068, 0, 0.17]}>
+          <mesh position={[0.015, 0, 0.036]} rotation={[0, 0.35, 0]} castShadow>
+            <cylinderGeometry args={[0.021, 0.03, 0.088, 10]} />
+            <meshStandardMaterial color="#965a30" roughness={0.74} />
+          </mesh>
+          {/* 鹿头与吻部 */}
+          <mesh position={[0.044, 0, 0.082]} rotation={[0, Math.PI / 2 - 0.12, 0]} castShadow>
+            <capsuleGeometry args={[0.025, 0.042, 6, 12]} />
+            <meshStandardMaterial color="#9e6035" roughness={0.72} />
+          </mesh>
+          <mesh position={[0.072, 0, 0.076]} scale={[0.9, 0.85, 0.85]}>
+            <sphereGeometry args={[0.02, 10, 10]} />
+            <meshStandardMaterial color="#e8d3bc" roughness={0.8} />
+          </mesh>
+          {/* 红宝石光亮小鼻头 */}
+          <mesh position={[0.089, 0, 0.078]}>
+            <sphereGeometry args={[0.009, 10, 10]} />
+            <meshStandardMaterial color="#d92638" roughness={0.25} emissive="#7f1d1d" emissiveIntensity={0.35} />
+          </mesh>
+          {/* 亮黑双眸 & 双耳 */}
+          {[-1, 1].map((s) => (
+            <group key={s}>
+              <mesh position={[0.05, s * 0.021, 0.09]}>
+                <sphereGeometry args={[0.006, 8, 8]} />
+                <meshStandardMaterial color="#18181b" roughness={0.18} />
+              </mesh>
+              <mesh position={[0.022, s * 0.026, 0.098]} rotation={[s * 0.7, -0.2, 0]}>
+                <coneGeometry args={[0.01, 0.028, 8]} />
+                <meshStandardMaterial color="#874f29" roughness={0.78} />
+              </mesh>
+              {/* 立体分支鹿角 */}
+              <group position={[0.026, s * 0.018, 0.112]}>
+                <mesh rotation={[s * 0.32, -0.22, 0]} castShadow>
+                  <cylinderGeometry args={[0.004, 0.006, 0.076, 6]} />
+                  <meshStandardMaterial color="#d8c3a5" roughness={0.55} />
+                </mesh>
+                <mesh position={[0.012, s * 0.014, 0.02]} rotation={[s * 0.65, 0.35, 0]}>
+                  <cylinderGeometry args={[0.003, 0.004, 0.036, 6]} />
+                  <meshStandardMaterial color="#d8c3a5" roughness={0.55} />
+                </mesh>
+                <mesh position={[-0.006, s * 0.012, 0.034]} rotation={[s * 0.45, -0.5, 0]}>
+                  <cylinderGeometry args={[0.0025, 0.0035, 0.028, 6]} />
+                  <meshStandardMaterial color="#d8c3a5" roughness={0.55} />
+                </mesh>
+              </group>
+            </group>
+          ))}
+        </group>
+      </group>
+    </group>
+  )
+}
+
+/* ---------------- 10. 圣诞礼盒堆（红金+松绿丝带蝴蝶结） ---------------- */
+
+function MiniGiftBox({ burstTrigger }: { burstTrigger: number }) {
+  return (
+    <group>
+      {/* 覆雪深木圆垫 */}
+      <mesh position={[0, 0, 0.008]} rotation={[Math.PI / 2, 0, 0]} receiveShadow castShadow>
+        <cylinderGeometry args={[0.145, 0.154, 0.016, 24]} />
+        <meshStandardMaterial color="#eef5fb" roughness={0.78} />
+      </mesh>
+
+      {/* 主礼物盒：深圣诞红盒身 + 盒盖 + 拉丝金丝带与立体蝴蝶结 */}
+      <group position={[-0.024, 0.012, 0.016]} rotation={[0, 0, 0.18]}>
+        <mesh position={[0, 0, 0.068]} castShadow receiveShadow>
+          <boxGeometry args={[0.145, 0.145, 0.136]} />
+          <meshStandardMaterial color="#b91c1c" roughness={0.44} metalness={0.12} />
+        </mesh>
+        {/* 盒盖微凸边 */}
+        <mesh position={[0, 0, 0.134]} castShadow>
+          <boxGeometry args={[0.156, 0.156, 0.024]} />
+          <meshStandardMaterial color="#dc2626" roughness={0.4} metalness={0.14} />
+        </mesh>
+        {/* 十字金丝带 */}
+        <mesh position={[0, 0, 0.072]}>
+          <boxGeometry args={[0.16, 0.024, 0.148]} />
+          <meshStandardMaterial color="#f5c249" roughness={0.26} metalness={0.62} />
+        </mesh>
+        <mesh position={[0, 0, 0.072]}>
+          <boxGeometry args={[0.024, 0.16, 0.148]} />
+          <meshStandardMaterial color="#f5c249" roughness={0.26} metalness={0.62} />
+        </mesh>
+        {/* 顶部四叶立体蝴蝶结 */}
+        {[0, Math.PI / 2, Math.PI, -Math.PI / 2].map((ang, i) => (
+          <mesh key={i} position={[Math.cos(ang) * 0.02, Math.sin(ang) * 0.02, 0.158]} rotation={[0.45, 0, ang]}>
+            <torusGeometry args={[0.018, 0.006, 8, 14]} />
+            <meshStandardMaterial color="#ffd166" roughness={0.24} metalness={0.65} />
+          </mesh>
+        ))}
+        <mesh position={[0, 0, 0.156]}>
+          <sphereGeometry args={[0.012, 10, 10]} />
+          <meshStandardMaterial color="#ffd166" roughness={0.24} metalness={0.65} />
+        </mesh>
+      </group>
+
+      {/* 副礼物盒：松绿方盒 + 绯红丝带结 */}
+      <group position={[0.068, -0.048, 0.016]} rotation={[0, 0, -0.32]}>
+        <mesh position={[0, 0, 0.044]} castShadow receiveShadow>
+          <boxGeometry args={[0.094, 0.094, 0.088]} />
+          <meshStandardMaterial color="#155e36" roughness={0.48} metalness={0.1} />
+        </mesh>
+        <mesh position={[0, 0, 0.086]} castShadow>
+          <boxGeometry args={[0.102, 0.102, 0.018]} />
+          <meshStandardMaterial color="#1b7544" roughness={0.44} metalness={0.12} />
+        </mesh>
+        <mesh position={[0, 0, 0.048]}>
+          <boxGeometry args={[0.106, 0.018, 0.096]} />
+          <meshStandardMaterial color="#e63946" roughness={0.32} metalness={0.35} />
+        </mesh>
+        <mesh position={[0, 0, 0.048]}>
+          <boxGeometry args={[0.018, 0.106, 0.096]} />
+          <meshStandardMaterial color="#e63946" roughness={0.32} metalness={0.35} />
+        </mesh>
+        <mesh position={[0, 0, 0.102]}>
+          <sphereGeometry args={[0.01, 8, 8]} />
+          <meshStandardMaterial color="#ef233c" roughness={0.32} />
+        </mesh>
+      </group>
+
+      <SparkBurst burstTrigger={burstTrigger} colors={['#f5c249', '#ef4444', '#34d399', '#ffffff']} />
+    </group>
+  )
+}
+
 /* ---------------- 统一对外导出组件 ---------------- */
 
 export function MicroAccessory({
@@ -844,7 +1041,7 @@ export function MicroAccessory({
         grp.position.z = 0
         grp.rotation.z = 0
       }
-    } else if (info.id === 'cat' || info.id === 'dog') {
+    } else if (info.id === 'cat' || info.id === 'dog' || info.id === 'reindeer') {
       const dur = 1.15
       if (age < dur) {
         const p = age / dur
@@ -902,6 +1099,8 @@ export function MicroAccessory({
         {info.id === 'guitar' && <MiniGuitar burstTrigger={tapTrigger} />}
         {info.id === 'easel' && <MiniEasel burstTrigger={tapTrigger} />}
         {info.id === 'rocket' && <MiniRocket burstTrigger={tapTrigger} />}
+        {info.id === 'reindeer' && <MiniReindeer />}
+        {info.id === 'giftbox' && <MiniGiftBox burstTrigger={tapTrigger} />}
       </group>
       <InteractiveHotspot
         guideKey="accessory"

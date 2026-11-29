@@ -11,6 +11,7 @@ import { CoastDioramaCard } from './CoastDiorama'
 import { CityDioramaCard } from './CityDiorama'
 import { SakuraDioramaCard } from './SakuraDiorama'
 import { SnowCabinDioramaCard } from './SnowCabinDiorama'
+import { ChristmasDioramaCard } from './ChristmasDiorama'
 
 /** WebGL 可用性检测：除创建上下文外，再做一次真实着色器编译探测（US-006 / FR-22） */
 export function hasWebGL(): boolean {
@@ -67,6 +68,7 @@ const STUDIO_BG: Record<SceneSpec['template'], string> = {
   city: '#070c17',            // 深邃黑曜科技蓝影棚底
   sakura_garden: '#f7edf0',   // 淡樱雾白影棚底
   snow_cabin: '#dce7f3',      // 静谧冬日微光蓝灰影棚底
+  christmas_village: '#0c1a18', // 平安夜深松墨绿影棚底
 }
 
 /* ---------------- 相机与交互 ---------------- */
@@ -74,11 +76,11 @@ const STUDIO_BG: Record<SceneSpec['template'], string> = {
 export type ViewPreset = 'commercial' | 'front' | 'back' | 'free' | 'side'
 
 const VIEW_POSITIONS: Record<ViewPreset, [number, number, number]> = {
-  commercial: [1.55, 4.35, 3.05],
-  front: [0.0, 4.95, 1.35],
-  back: [0.0, 4.95, 1.35],
-  free: [3.2, 4.3, 3.6],
-  side: [2.35, 0.72, 3.55],
+  commercial: [1.36, 3.8, 2.66],
+  front: [0.0, 4.55, 1.24],
+  back: [0.0, 4.55, 1.24],
+  free: [2.9, 3.9, 3.25],
+  side: [2.15, 0.68, 3.25],
 }
 
 function CameraRig({ view, spec }: { view: ViewPreset; spec: SceneSpec }) {
@@ -87,7 +89,7 @@ function CameraRig({ view, spec }: { view: ViewPreset; spec: SceneSpec }) {
   const controls = useThree((s) => s.controls) as { target: THREE.Vector3 } | null
 
   const aspect = size.width > 0 && size.height > 0 ? size.width / size.height : 1.5
-  const distScale = aspect < 1.38 ? Math.min(2.15, 1.38 / aspect) : 1
+  const distScale = aspect < 1.15 ? Math.min(1.85, 1.15 / aspect) : 1
 
   const target = useRef(
     new THREE.Vector3(
@@ -127,7 +129,7 @@ function CameraRig({ view, spec }: { view: ViewPreset; spec: SceneSpec }) {
       enableZoom={spec.camera.allowOrbit}
       minPolarAngle={0.18}
       maxPolarAngle={1.45}
-      minDistance={3.0}
+      minDistance={2.6}
       maxDistance={Math.max(12, 12 * distScale)}
       onStart={() => {
         lerping.current = false
@@ -287,6 +289,15 @@ function SceneContent({
           )}
           {tpl === 'snow_cabin' && (
             <SnowCabinDioramaCard
+              spec={effectiveSpec}
+              profile={profile}
+              quality={quality}
+              qrText={qrText}
+              onSculpt={onSculpt}
+            />
+          )}
+          {tpl === 'christmas_village' && (
+            <ChristmasDioramaCard
               spec={effectiveSpec}
               profile={profile}
               quality={quality}

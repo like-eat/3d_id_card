@@ -18,6 +18,11 @@ import {
   mulberry32,
   smoothstep,
 } from './proceduralTextures'
+import {
+  makeRoundedCardCoreGeometry,
+  makeRoundedCardPlaneGeometry,
+  roundedCardEdgeDist,
+} from './roundedCardGeometry'
 
 export const SNOW_CARD_W = 3.2
 export const SNOW_CARD_H = SNOW_CARD_W / 1.586
@@ -40,9 +45,8 @@ function iceLakeDist(lx: number, ly: number): number {
 }
 
 export function snowSurfaceZ(lx: number, ly: number, spec: SceneSpec, side: 1 | -1): number {
-  const dx = SNOW_CARD_W / 2 - Math.abs(lx)
-  const dy = SNOW_CARD_H / 2 - Math.abs(ly)
-  const edgeFade = smoothstep(Math.min(dx, dy) / 0.2)
+  const edgeD = Math.max(0, roundedCardEdgeDist(lx, ly, SNOW_CARD_W, SNOW_CARD_H))
+  const edgeFade = smoothstep(edgeD / 0.2)
 
   const seed = side === 1 ? 9101 : 9403
   const amp = spec.environment.terrain.amplitude * 0.45
@@ -107,7 +111,7 @@ function SnowTerrain({
   const geo = useMemo(() => {
     const segX = quality === 'low' ? 48 : 80
     const segY = quality === 'low' ? 32 : 52
-    const g = new THREE.PlaneGeometry(SNOW_CARD_W, SNOW_CARD_H, segX, segY)
+    const g = makeRoundedCardPlaneGeometry(SNOW_CARD_W, SNOW_CARD_H, segX, segY)
     const pos = g.attributes.position as THREE.BufferAttribute
     const colors = new Float32Array(pos.count * 3)
     const tmp = new THREE.Color()
@@ -482,8 +486,8 @@ function SnowySpruceTrees({ side, spec, quality }: { side: 1 | -1; spec: SceneSp
     while (out.length < count && tries-- > 0) {
       // 集中在左后雪山坡与木屋侧后方，避开木屋正前、左下文字与冰湖
       const inLeftHill = rnd() < 0.72
-      const x = inLeftHill ? -1.38 + rnd() * 1.1 : -0.18 + rnd() * 1.48
-      const y = inLeftHill ? -0.08 + rnd() * 0.94 : 0.32 + rnd() * 0.56
+      const x = inLeftHill ? -1.48 + rnd() * 1.18 : -0.18 + rnd() * 1.56
+      const y = inLeftHill ? -0.06 + rnd() * 0.98 : 0.34 + rnd() * 0.6
       if (Math.hypot(x - 0.58, y - 0.34) < 0.44) continue
       if (side === 1 && spec.environment.water.enabled && iceLakeDist(x, y) < 1.08) continue
       if (side === -1 && x < -0.45 && y < 0.02) continue
@@ -1013,13 +1017,14 @@ export function SnowCabinDioramaCard({
   onSculpt?: (x: number, y: number) => void
 }) {
   const isAurora = resolveSceneTheme(spec).mood.id === 'snow_aurora'
+  const coreGeo = useMemo(() => makeRoundedCardCoreGeometry(SNOW_CARD_W, SNOW_CARD_H, THIN_T), [])
+  useEffect(() => () => coreGeo.dispose(), [coreGeo])
 
   return (
     <group>
-      {/* 极薄冷岩灰底芯 */}
-      <mesh>
-        <boxGeometry args={[SNOW_CARD_W, SNOW_CARD_H, THIN_T]} />
-        <meshStandardMaterial color="#465668" roughness={0.9} />
+      {/* 极薄冷岩灰圆角底芯 */}
+      <mesh geometry={coreGeo}>
+        <meshStandardMaterial color="#465668" roughness={0.85} metalness={0.18} />
       </mesh>
 
       {/* 正面（+Z）：阿尔卑斯原木小屋 + 覆雪冷杉 + 冬日冰湖 + 飘落雪花 */}

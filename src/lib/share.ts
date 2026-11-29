@@ -32,3 +32,22 @@ export function withShareCode(url: string): string {
   const sep = base.includes('?') ? '&' : '?'
   return `${base}${sep}sharecode=${sc}${hash}`
 }
+
+/** 构造带 Query 参数的名片公开链接（兼容 iOS 微信/Safari 分享，不依赖 #hash） */
+export function buildCardUrl(
+  slug: string,
+  extraParams?: Record<string, string | undefined>,
+): string {
+  const url = new URL(location.pathname, location.origin)
+  const sc = getShareCode()
+  if (sc) url.searchParams.set('sharecode', sc)
+  const cleanSlug = slug.trim().replace(/\/+$/, '')
+  url.searchParams.set('card', cleanSlug)
+  if (extraParams) {
+    for (const [k, v] of Object.entries(extraParams)) {
+      if (v === undefined || v === '' || k === 'sharecode' || k === 'card') continue
+      url.searchParams.set(k, v)
+    }
+  }
+  return url.toString()
+}

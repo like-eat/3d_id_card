@@ -19,6 +19,11 @@ import {
   mulberry32,
   smoothstep,
 } from './proceduralTextures'
+import {
+  makeRoundedCardCoreGeometry,
+  makeRoundedCardPlaneGeometry,
+  roundedCardEdgeDist,
+} from './roundedCardGeometry'
 
 export const FOREST_CARD_W = 3.2
 export const FOREST_CARD_H = FOREST_CARD_W / 1.586 // ~2.018
@@ -45,9 +50,8 @@ function lakeDist(lx: number, ly: number): number {
 
 /** 双面森林起伏草坡高度（沿各自面法线向外隆起，正反两面皆有饱满草丘） */
 export function forestSurfaceZ(lx: number, ly: number, spec: SceneSpec, side: 1 | -1): number {
-  const dx = FOREST_CARD_W / 2 - Math.abs(lx)
-  const dy = FOREST_CARD_H / 2 - Math.abs(ly)
-  const edgeFade = smoothstep(Math.min(dx, dy) / 0.22)
+  const edgeD = Math.max(0, roundedCardEdgeDist(lx, ly, FOREST_CARD_W, FOREST_CARD_H))
+  const edgeFade = smoothstep(edgeD / 0.22)
 
   const seed = side === 1 ? 4242 : 7373
   const amp = spec.environment.terrain.amplitude * 0.52
@@ -110,7 +114,7 @@ function ThinBaseAndTerrain({
   const geo = useMemo(() => {
     const segX = quality === 'low' ? 48 : 80
     const segY = quality === 'low' ? 32 : 52
-    const g = new THREE.PlaneGeometry(FOREST_CARD_W, FOREST_CARD_H, segX, segY)
+    const g = makeRoundedCardPlaneGeometry(FOREST_CARD_W, FOREST_CARD_H, segX, segY)
     const pos = g.attributes.position as THREE.BufferAttribute
     const colors = new Float32Array(pos.count * 3)
     const tmp = new THREE.Color()
@@ -988,13 +992,14 @@ export function ForestDioramaCard({
   onSculpt?: (x: number, y: number) => void
 }) {
   const isFirefly = resolveSceneTheme(spec).mood.id === 'forest_firefly'
+  const coreGeo = useMemo(() => makeRoundedCardCoreGeometry(FOREST_CARD_W, FOREST_CARD_H, THIN_T), [])
+  useEffect(() => () => coreGeo.dispose(), [coreGeo])
 
   return (
     <group>
-      {/* 极薄深墨绿基底核心 */}
-      <mesh>
-        <boxGeometry args={[FOREST_CARD_W, FOREST_CARD_H, THIN_T]} />
-        <meshStandardMaterial color="#182614" roughness={0.95} />
+      {/* 极薄深墨绿圆角基底核心 */}
+      <mesh geometry={coreGeo}>
+        <meshStandardMaterial color="#182614" roughness={0.9} />
       </mesh>
 
       {/* 正面（+Z）：完整森林、镜面湖泊、五彩花字 */}

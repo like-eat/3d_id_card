@@ -18,10 +18,11 @@ import { MBTI_LIST } from '../contracts/mbti'
 import { CardScene, hasWebGL, type ViewPreset } from '../scene-engine/CardScene'
 import { SceneErrorBoundary } from '../scene-engine/SceneErrorBoundary'
 import { errorMessage, withRetry } from '../lib/cloud'
-import { withShareCode } from '../lib/share'
-import { downloadDataUrl, generateSharePoster } from '../lib/poster'
+import { buildCardUrl } from '../lib/share'
+import { generateSharePoster, type PosterFormat } from '../lib/poster'
 import { cropAvatarDataUrl, makeSampleAvatarDataUrl } from '../lib/storage'
 import { useSceneSound } from '../lib/sound'
+import { SharePosterModal } from '../components/SharePosterModal'
 import {
   IconAutoMood,
   IconChevronDown,
@@ -29,6 +30,7 @@ import {
   IconImage,
   IconMoon,
   IconPolaroid,
+  IconShare,
   IconSliders,
   IconSoundOff,
   IconSoundOn,
@@ -282,11 +284,12 @@ function PublishModal({
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div className="url">{publish.url}</div>
               <button
-                className="primary"
+                className="primary btn-inline"
                 disabled={posterBusy}
                 onClick={onDownloadPoster}
               >
-                {posterBusy ? '生成中…' : '🖼️ 下载炫耀海报'}
+                <IconShare size={14} />
+                <span>{posterBusy ? '生成中…' : '生成 16:9 微信分享卡'}</span>
               </button>
             </div>
           </div>
@@ -312,8 +315,8 @@ function PublishModal({
             </a>
           </div>
           <div style={{ fontSize: 12, color: 'var(--text-dim)', lineHeight: 1.7 }}>
-            分享方式：① 下载炫耀海报发小红书/朋友圈 ② 复制链接发给微信好友 ③ 对方扫二维码打开 ④
-            NFC 碰一碰：使用快捷指令（iPhone）或 NFC Tools（安卓）把上方网址写入空白 NFC 标签贴纸。
+            分享方式：① 生成 16:9 微信名片卡（好友直接看到 3D 效果并长按扫码） ② 复制链接发给好友 ③
+            对方扫码打开 ④ NFC 碰一碰：使用快捷指令（iPhone）或 NFC Tools（安卓）把上方网址写入空白 NFC 标签。
           </div>
         </div>
       </div>
@@ -366,6 +369,10 @@ function Editor() {
   const { enabled: soundOn, toggleSound, syncAmbient, stopAmbient } = useSceneSound()
   const [progress, setProgress] = useState<string | null>(null)
   const [posterBusy, setPosterBusy] = useState(false)
+  const [posterOpen, setPosterOpen] = useState(false)
+  const [posterFormat, setPosterFormat] = useState<PosterFormat>('landscape')
+  const [posterDataUrl, setPosterDataUrl] = useState<string | null>(null)
+  const [posterUsePublishedQr, setPosterUsePublishedQr] = useState(false)
   const [notice, setNotice] = useState<{ kind: 'info' | 'warn' | 'error'; text: string } | null>(null)
   const [cardId, setCardId] = useState<number | null>(null)
   const [publish, setPublish] = useState<{ url: string; qr: string } | null>(null)
@@ -555,7 +562,7 @@ function Editor() {
       await updateCardDraft(card.id, { profile_json: profile, scene_spec: spec, status: 'ready' })
       const latest = await getCard(card.id)
       const published = await publishCard(latest!)
-      const url = withShareCode(`${location.origin}${location.pathname}#/card/${published.slug}`)
+      const url = buildCardUrl(published.slug)
       const qr = await QRCode.toDataURL(url, { width: 220, margin: 1 })
       setPublish({ url, qr })
       setPublishModalOpen(true)
@@ -578,8 +585,11 @@ function Editor() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session])
 
-  async function onDownloadPoster(usePublishedQr: boolean) {
+  async function onOpenSharePoster(usePublishedQr: boolean, fmt: PosterFormat = posterFormat) {
     if (!spec) return
+    setPosterOpen(true)
+    setPosterUsePublishedQr(usePublishedQr)
+    setPosterFormat(fmt)
     setPosterBusy(true)
     try {
       const canvas = stageHostRef.current?.querySelector('canvas') ?? null
@@ -589,15 +599,13 @@ function Editor() {
         spec,
         qrDataUrl: usePublishedQr ? publish?.qr : null,
         isPreview: !usePublishedQr || !publish?.qr,
+        format: fmt,
+        hourOverride: previewHour,
       })
-      const safeName = (form.name.trim() || 'my-3d-card').replace(/[\\/:*?"<>|]/g, '_')
-      downloadDataUrl(dataUrl, `3d-card-poster-${safeName}.png`)
-      setNotice({
-        kind: 'info',
-        text: usePublishedQr && publish?.qr ? '炫耀海报已导出（含专属二维码）！' : '预览海报已导出！发布后可导出带专属二维码的海报。',
-      })
+      setPosterDataUrl(dataUrl)
     } catch (err) {
       setNotice({ kind: 'error', text: `海报生成失败：${errorMessage(err)}` })
+      setPosterOpen(false)
     } finally {
       setPosterBusy(false)
     }
@@ -1239,7 +1247,9 @@ function Editor() {
                                 ? '樱花密度'
                                 : spec.template === 'snow_cabin'
                                   ? '雪松密度'
-                                  : '植被密度'}
+                                  : spec.template === 'christmas_village'
+                                    ? '冷杉密度'
+                                    : '植被密度'}
                         </label>
                         <div className="seg-group">
                           {(
@@ -1267,7 +1277,7 @@ function Editor() {
                         </div>
                       </div>
 
-                      {spec.template !== 'city' && (
+                      {spec.template !== 'city' && spec.template !== 'christmas_village' && (
                         <div className="field">
                           <label>
                             <input
@@ -1349,12 +1359,13 @@ function Editor() {
                   <span>氛围音</span>
                 </button>
                 <button
+                  type="button"
                   disabled={posterBusy}
-                  title="将当前视角画面合成为竖版炫耀海报"
-                  onClick={() => onDownloadPoster(!!publish)}
+                  title="生成 16:9 微信分享名片卡（可复制粘贴发微信或保存图片）"
+                  onClick={() => void onOpenSharePoster(!!publish, posterFormat)}
                 >
                   <IconImage size={14} />
-                  <span>{posterBusy ? '生成中…' : '存海报'}</span>
+                  <span>{posterBusy ? '生成中…' : '分享海报'}</span>
                 </button>
               </div>
               <div className="canvas-host" ref={stageHostRef}>
@@ -1418,7 +1429,10 @@ function Editor() {
         cardId={cardId}
         posterBusy={posterBusy}
         onClose={() => setPublishModalOpen(false)}
-        onDownloadPoster={() => onDownloadPoster(true)}
+        onDownloadPoster={() => {
+          setPublishModalOpen(false)
+          void onOpenSharePoster(true, 'landscape')
+        }}
         onCopied={(ok) =>
           setNotice(
             ok
@@ -1426,6 +1440,27 @@ function Editor() {
               : { kind: 'warn', text: '复制失败，请手动长按链接复制' },
           )
         }
+      />
+
+      <SharePosterModal
+        open={posterOpen}
+        format={posterFormat}
+        dataUrl={posterDataUrl}
+        busy={posterBusy}
+        isPreview={!posterUsePublishedQr || !publish?.qr}
+        shareUrl={publish?.url}
+        filenameBase={form.name || 'my-3d-card'}
+        onFormatChange={(fmt) => void onOpenSharePoster(posterUsePublishedQr, fmt)}
+        onClose={() => setPosterOpen(false)}
+        onRequestPublish={
+          !publish?.qr
+            ? () => {
+                setPosterOpen(false)
+                void onPublish()
+              }
+            : undefined
+        }
+        onFeedback={(msg) => setNotice({ kind: 'info', text: msg })}
       />
     </div>
   )

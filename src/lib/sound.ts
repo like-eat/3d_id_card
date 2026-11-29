@@ -11,9 +11,12 @@ export type SfxKind =
   | 'guitar'
   | 'easel'
   | 'rocket'
+  | 'reindeer'
+  | 'giftbox'
   | 'sakura'
   | 'koi'
   | 'cabin'
+  | 'christmas'
   | 'core'
   | 'beach'
   | 'lake'
@@ -214,6 +217,33 @@ function startAmbientSound(template: TemplateId, isNight: boolean): void {
         }
       }, 3400)
       cleanups.push(() => window.clearInterval(chimeTimer))
+    } else if (template === 'christmas_village') {
+      // 圣诞奇境：冬夜柔和微风 + 间歇清脆圣诞铃铛泛音
+      filter.type = 'bandpass'
+      filter.frequency.value = 380
+      filter.Q.value = 0.7
+      noiseGain.gain.value = 0.44
+
+      const bellNotes = [1046.5, 1318.51, 1567.98, 2093.0]
+      const bellTimer = window.setInterval(() => {
+        if (!soundEnabled || ambientKey !== nextKey || !audioCtx) return
+        try {
+          const t = audioCtx.currentTime
+          const osc = audioCtx.createOscillator()
+          const g = ctx.createGain()
+          osc.type = 'sine'
+          osc.frequency.setValueAtTime(bellNotes[Math.floor(Math.random() * bellNotes.length)], t)
+          g.gain.setValueAtTime(0.001, t)
+          g.gain.linearRampToValueAtTime(0.045, t + 0.02)
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.72)
+          osc.connect(g).connect(master)
+          osc.start(t)
+          osc.stop(t + 0.76)
+        } catch {
+          // ignore
+        }
+      }, 3600)
+      cleanups.push(() => window.clearInterval(bellTimer))
     } else {
       // 晨雾森林：微风沙沙（夜晚叠加极轻虫鸣微光）
       filter.type = 'bandpass'
@@ -331,6 +361,16 @@ export function playEasterEggSfx(kind: SfxKind): void {
         playTone(ctx, { type: 'sawtooth', freq: 190, endFreq: 720, duration: 0.38, gain: 0.045 })
         playTone(ctx, { type: 'sine', freq: 720, endFreq: 1040, delay: 0.18, duration: 0.25, gain: 0.055 })
         break
+      case 'reindeer':
+        ;[1174.66, 1567.98, 1760.0].forEach((f, idx) => {
+          playTone(ctx, { type: 'sine', freq: f, delay: idx * 0.065, duration: 0.34, gain: 0.06 })
+        })
+        break
+      case 'giftbox':
+        ;[659.25, 880, 1046.5, 1318.51].forEach((f, idx) => {
+          playTone(ctx, { type: 'triangle', freq: f, delay: idx * 0.055, duration: 0.3, gain: 0.06 })
+        })
+        break
       case 'sakura':
         ;[783.99, 987.77, 1174.66, 1567.98].forEach((f, idx) => {
           playTone(ctx, { type: 'sine', freq: f, delay: idx * 0.07, duration: 0.42, gain: 0.055 })
@@ -344,6 +384,11 @@ export function playEasterEggSfx(kind: SfxKind): void {
         playTone(ctx, { type: 'triangle', freq: 261.63, duration: 0.26, gain: 0.07 })
         playTone(ctx, { type: 'sine', freq: 329.63, delay: 0.08, duration: 0.3, gain: 0.065 })
         playTone(ctx, { type: 'sine', freq: 392.0, delay: 0.16, duration: 0.36, gain: 0.06 })
+        break
+      case 'christmas':
+        ;[1046.5, 1318.51, 1567.98, 2093.0].forEach((f, idx) => {
+          playTone(ctx, { type: 'sine', freq: f, delay: idx * 0.06, duration: 0.42, gain: 0.06 })
+        })
         break
       case 'core':
         playTone(ctx, { type: 'sine', freq: 240, endFreq: 880, duration: 0.32, gain: 0.065 })

@@ -35,8 +35,8 @@ const initialTc = tcParamRaw && /^[0-9a-fA-F]{6}$/.test(tcParamRaw) ? `#${tcPara
 
 const initialMood = getMoodSkin(templatePresets[initialIdx].id, params.get('mood') ?? undefined).id
 
-const DEFAULT_TPL_ACCESSORIES = ['dog', 'camera', 'laptop', 'cat', 'coffee'] as const
-const DEMO_SLUGS = ['demo-forest', 'demo-coast', 'demo-tech', 'demo-sakura', 'demo-snow'] as const
+const DEFAULT_TPL_ACCESSORIES = ['dog', 'camera', 'laptop', 'cat', 'coffee', ''] as const
+const DEMO_SLUGS = ['demo-forest', 'demo-coast', 'demo-tech', 'demo-sakura', 'demo-snow', 'demo-christmas'] as const
 
 const BASE_DEMO_LINKS = [
   { type: 'website', label: '作品集', url: 'https://studio.example.com' },
@@ -93,7 +93,7 @@ export function LandingPage() {
       mbti: mbtiParam || undefined,
       avatarUrl: demoAvatarUrl,
       avatarFrame: (demoAvatarParam === 'polaroid' ? 'polaroid' : 'circle') as 'circle' | 'polaroid',
-      accessory: accParam === '' ? undefined : accParam || DEFAULT_TPL_ACCESSORIES[tplIdx] || 'cat',
+      accessory: accParam === '' ? undefined : accParam ?? (DEFAULT_TPL_ACCESSORIES[tplIdx] || undefined),
       links: BASE_DEMO_LINKS,
     }),
     [tplIdx, demoAvatarUrl],

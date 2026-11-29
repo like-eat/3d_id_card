@@ -15,6 +15,10 @@ import {
   makeTechTowerTextures,
   mulberry32,
 } from './proceduralTextures'
+import {
+  makeRoundedCardCoreGeometry,
+  makeRoundedCardPlaneGeometry,
+} from './roundedCardGeometry'
 
 export const CITY_CARD_W = 3.2
 export const CITY_CARD_H = CITY_CARD_W / 1.586
@@ -42,8 +46,12 @@ function CircuitWaferFace({
     }
   }, [pcb])
 
+  const faceGeo = useMemo(() => makeRoundedCardPlaneGeometry(CITY_CARD_W, CITY_CARD_H, 16, 16), [])
+  useEffect(() => () => faceGeo.dispose(), [faceGeo])
+
   return (
     <mesh
+      geometry={faceGeo}
       position={[0, 0, THIN_T / 2 + 0.002]}
       receiveShadow
       onClick={
@@ -57,7 +65,6 @@ function CircuitWaferFace({
           : undefined
       }
     >
-      <planeGeometry args={[CITY_CARD_W, CITY_CARD_H]} />
       <meshStandardMaterial
         map={pcb.map}
         emissive={new THREE.Color(accent)}
@@ -727,13 +734,14 @@ export function CityDioramaCard({
   const accent = theme.accent
   const secondary = theme.secondaryAccent
   const nameColor = theme.customTextColor || accent
+  const coreGeo = useMemo(() => makeRoundedCardCoreGeometry(CITY_CARD_W, CITY_CARD_H, THIN_T), [])
+  useEffect(() => () => coreGeo.dispose(), [coreGeo])
 
   return (
     <group>
-      {/* 极薄钛黑硅晶圆底芯 */}
-      <mesh>
-        <boxGeometry args={[CITY_CARD_W, CITY_CARD_H, THIN_T]} />
-        <meshStandardMaterial color="#0d1524" roughness={0.35} metalness={0.85} />
+      {/* 极薄钛黑硅晶圆圆角底芯 */}
+      <mesh geometry={coreGeo}>
+        <meshStandardMaterial color="#0d1524" roughness={0.32} metalness={0.85} />
       </mesh>
 
       {/* 正面（+Z）：悬浮量子核芯 + 全息星环 + 量子服务器阵 + 光纤能量柱 + 全息拼字 */}
