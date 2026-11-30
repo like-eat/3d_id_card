@@ -25,6 +25,8 @@ import { useHashNavigate } from '../lib/nav'
 import { downloadVCard } from '../lib/vcard'
 import { generateSharePoster, type PosterFormat } from '../lib/poster'
 import { SharePosterModal } from '../components/SharePosterModal'
+import { recordCardEvent } from '../lib/analytics'
+import { REPORT_REASONS, submitCardReport, type ReportReason } from '../lib/moderation'
 import {
   IconAutoMood,
   IconContact,
@@ -254,8 +256,13 @@ export function CardViewerPage({ slug }: { slug: string }) {
   const [posterFormat, setPosterFormat] = useState<PosterFormat>('landscape')
   const [posterDataUrl, setPosterDataUrl] = useState<string | null>(null)
   const [posterBusy, setPosterBusy] = useState(false)
+  const [reportOpen, setReportOpen] = useState(false)
+  const [reportReason, setReportReason] = useState<ReportReason>('spam')
+  const [reportDetail, setReportDetail] = useState('')
+  const [reportBusy, setReportBusy] = useState(false)
   const canvasHostRef = useRef<HTMLDivElement>(null)
   const toastTimerRef = useRef<number | null>(null)
+  const pvLoggedRef = useRef<string | null>(null)
   const { enabled: soundOn, toggleSound, syncAmbient, stopAmbient } = useSceneSound()
 
   function showToast(msg: string) {
@@ -304,7 +311,11 @@ export function CardViewerPage({ slug }: { slug: string }) {
       .then((row) => {
         if (cancelled) return
         setCard(row)
-        setError(row ? null : '没有找到这张名片，或它还未发布。')
+        setError(row ? null : '没有找到这张名片，或该名片已撤回 / 因社区规范暂不可访问。')
+        if (row && pvLoggedRef.current !== slug) {
+          pvLoggedRef.current = slug
+          void recordCardEvent(slug, 'page_view')
+        }
       })
       .catch((err) => {
         if (cancelled) return
@@ -319,11 +330,23 @@ export function CardViewerPage({ slug }: { slug: string }) {
   }, [slug])
 
   async function copyWechat(wechatId: string) {
+    void recordCardEvent(slug, 'copy_wechat', '微信 · 复制')
     try {
       await navigator.clipboard.writeText(wechatId)
       showToast(`微信号「${wechatId}」已复制，去微信搜索添加`)
     } catch {
       showToast(`请长按复制微信号：${wechatId}`)
+    }
+  }
+
+  async function onSubmitReport() {
+    setReportBusy(true)
+    const res = await submitCardReport(slug, reportReason, reportDetail)
+    setReportBusy(false)
+    showToast(res.message)
+    if (res.ok) {
+      setReportOpen(false)
+      setReportDetail('')
     }
   }
 
@@ -355,8 +378,16 @@ export function CardViewerPage({ slug }: { slug: string }) {
       <div className="viewer">
         <div className="static-card">
           <div className="inner">
-            <strong>3D 名片</strong>
+            <strong>3D 名片暂不可访问</strong>
             <span className="muted">{error}</span>
+            <div style={{ display: 'flex', gap: 10, marginTop: 8 }}>
+              <button type="button" className="primary" onClick={() => go('/editor')}>
+                创建我的 3D 名片
+              </button>
+              <button type="button" onClick={() => go('/')}>
+                返回首页
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -459,7 +490,8 @@ export function CardViewerPage({ slug }: { slug: string }) {
       <button
         type="button"
         className="viewer-remake"
-        onClick={() =>
+        onClick={() => {
+          void recordCardEvent(slug, 'remake_click', parsed.spec.template)
           go(
             `/editor?tpl=${tplIdx}${
               parsed.spec.autoMood
@@ -469,13 +501,13 @@ export function CardViewerPage({ slug }: { slug: string }) {
                   : ''
             }`,
           )
-        }
+        }}
       >
         <IconSparkles size={14} />
         <span>做一张同款</span>
       </button>
 
-      {/* 右上角快捷交互：氛围音、翻面 & 存通讯录 */}
+      {/* 右上角快捷交互：氛围音、翻面、分享海报、存通讯录 & 举报 */}
       <div className="viewer-actions">
         <button
           type="button"
@@ -501,7 +533,10 @@ export function CardViewerPage({ slug }: { slug: string }) {
         <button
           type="button"
           className="action-pill"
-          onClick={() => void renderPosterModal(posterFormat)}
+          onClick={() => {
+            void recordCardEvent(slug, 'poster_download', posterFormat)
+            void renderPosterModal(posterFormat)
+          }}
         >
           <IconShare size={14} />
           <span>分享海报</span>
@@ -510,12 +545,21 @@ export function CardViewerPage({ slug }: { slug: string }) {
           type="button"
           className="action-pill"
           onClick={() => {
+            void recordCardEvent(slug, 'link_click', '存通讯录')
             downloadVCard(profile, publicUrl)
             showToast('已生成通讯录名片 (.vcf)，可导入手机联系人')
           }}
         >
           <IconContact size={14} />
           <span>存通讯录</span>
+        </button>
+        <button
+          type="button"
+          className="action-pill report-trigger-pill"
+          title="举报违规或不良内容"
+          onClick={() => setReportOpen(true)}
+        >
+          <span>举报</span>
         </button>
       </div>
 
@@ -556,15 +600,84 @@ export function CardViewerPage({ slug }: { slug: string }) {
           </button>
         ))}
         {safeLinks.map((l, i) => (
-          <a key={i} href={l.url} target="_blank" rel="noopener noreferrer">
+          <a
+            key={i}
+            href={l.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => void recordCardEvent(slug, 'link_click', l.label || l.type)}
+          >
             <span>{l.label}</span>
             <IconExternalLink size={12} />
           </a>
         ))}
         {safeLinks.length === 0 && profile.website && /^(https?:\/\/)/i.test(profile.website) && (
-          <a href={profile.website} target="_blank" rel="noopener noreferrer">个人网站</a>
+          <a
+            href={profile.website}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => void recordCardEvent(slug, 'link_click', '个人网站')}
+          >
+            个人网站
+          </a>
         )}
       </div>
+
+      {reportOpen && (
+        <div className="modal-backdrop" onClick={() => !reportBusy && setReportOpen(false)}>
+          <div className="modal-card login-card report-modal-card" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h2>举报违规名片</h2>
+              <button
+                type="button"
+                aria-label="关闭举报弹窗"
+                style={{ padding: '4px 10px', borderRadius: 8 }}
+                onClick={() => setReportOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+            <p className="desc">如果你发现该名片存在广告引流、欺诈链接或低俗侵权内容，请告知我们，管理员将尽快核实处理。</p>
+            <div className="report-reason-list">
+              {REPORT_REASONS.map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  className={reportReason === r.id ? 'report-reason-item active' : 'report-reason-item'}
+                  onClick={() => setReportReason(r.id)}
+                >
+                  <span className="rr-title">{r.label}</span>
+                  <span className="rr-desc">{r.desc}</span>
+                </button>
+              ))}
+            </div>
+            <div className="field">
+              <label>补充说明（可选，≤300 字）</label>
+              <textarea
+                rows={2}
+                maxLength={300}
+                value={reportDetail}
+                placeholder="可简要描述具体违规位置或链接…"
+                onChange={(e) => setReportDetail(e.target.value)}
+              />
+            </div>
+            <div style={{ display: 'flex', gap: 10 }}>
+              <button type="button" onClick={() => setReportOpen(false)} disabled={reportBusy}>
+                取消
+              </button>
+              <button
+                type="button"
+                className="primary"
+                style={{ flex: 1 }}
+                disabled={reportBusy}
+                onClick={() => void onSubmitReport()}
+              >
+                {reportBusy ? '提交中…' : '提交举报'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <SharePosterModal
         open={posterOpen}

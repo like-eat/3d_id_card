@@ -23,6 +23,7 @@ import { generateSharePoster, type PosterFormat } from '../lib/poster'
 import { cropAvatarDataUrl, makeSampleAvatarDataUrl } from '../lib/storage'
 import { useSceneSound } from '../lib/sound'
 import { SharePosterModal } from '../components/SharePosterModal'
+import { checkContentModeration } from '../lib/moderation'
 import {
   IconAutoMood,
   IconChevronDown,
@@ -384,7 +385,7 @@ function ToggleSwitch({
 type PendingAction = 'save' | 'generate' | 'publish' | null
 
 function Editor() {
-  const { session, signOut } = useAuth()
+  const { session, profile: userProfile, isAdmin, isBanned, signOut } = useAuth()
   const go = useHashNavigate()
   const stageHostRef = useRef<HTMLDivElement>(null)
   const sideBodyRef = useRef<HTMLDivElement>(null)
@@ -652,8 +653,38 @@ function Editor() {
     }
   }
 
+  // 支持从个人名片中心通过 #/editor?cardId=<id> 直接载入编辑
+  useEffect(() => {
+    if (!session) return
+    const qIdx = location.hash.indexOf('?')
+    const hp = new URLSearchParams(qIdx >= 0 ? location.hash.slice(qIdx + 1) : '')
+    const sp = new URLSearchParams(location.search)
+    const rawId = hp.get('cardId') ?? sp.get('cardId')
+    const idNum = rawId ? Number(rawId) : NaN
+    if (!Number.isInteger(idNum) || idNum <= 0) return
+    let cancelled = false
+    getCard(idNum)
+      .then((row) => {
+        if (!cancelled && row) void loadCard(row)
+      })
+      .catch(() => {
+        // ignore
+      })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session])
+
   async function onPublish() {
     if (!spec) return
+    if (isBanned) {
+      setNotice({
+        kind: 'error',
+        text: `当前账号已被限制发布（${userProfile?.ban_reason || '违反社区规范'}），请联系管理员核实`,
+      })
+      return
+    }
     if (!identityFilled) {
       setStep(1)
       setNotice({ kind: 'error', text: '请先填写「姓名」和「职位」两项必填，即可一键发布名片' })
@@ -668,9 +699,19 @@ function Editor() {
     if (!requireLogin('publish', '登录后即可发布名片，生成专属公开网址、二维码和海报！')) return
     try {
       setNotice(null)
+      setProgress('安全检测中…')
+      const profile = buildProfileData()
+      const mod = await checkContentModeration(
+        [profile.name, profile.title, profile.bio, profile.greeting ?? ''],
+        [profile.website ?? '', ...profile.links.map((l) => l.url)],
+      )
+      if (!mod.passed || mod.action === 'block') {
+        setProgress(null)
+        setNotice({ kind: 'error', text: mod.reason || '内容触发安全规则，请修改后再发布' })
+        return
+      }
       setProgress('发布中…')
       const card = await ensureCard()
-      const profile = buildProfileData()
       await updateCardDraft(card.id, { profile_json: profile, scene_spec: spec, status: 'ready' })
       const latest = await getCard(card.id)
       const published = await publishCard(latest!)
@@ -679,7 +720,9 @@ function Editor() {
       setPublish({ url, qr })
       setPublishModalOpen(true)
       setProgress(null)
-      showStageToast('🎉 3D 名片发布成功！')
+      showStageToast(
+        mod.action === 'flag' ? '✅ 已发布（内容已进入人工复核队列）' : '🎉 3D 名片发布成功！',
+      )
     } catch (err) {
       setProgress(null)
       setNotice({ kind: 'error', text: `发布失败：${errorMessage(err)}` })
@@ -778,6 +821,14 @@ function Editor() {
         </div>
         <div className="editor-topbar-actions">
           {savedAt && <span className="saved-pill">已保存 {savedAt}</span>}
+          <button type="button" className="ghost-pill" onClick={() => go('/dashboard')}>
+            我的名片
+          </button>
+          {isAdmin && (
+            <button type="button" className="ghost-pill" onClick={() => go('/admin')}>
+              管理后台
+            </button>
+          )}
           <button type="button" className="ghost-pill" onClick={onSaveDraft} disabled={!!progress}>
             保存草稿
           </button>

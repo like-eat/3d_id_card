@@ -5,6 +5,7 @@ import { getMoodSkin, getMoodsForTemplate, resolveSceneTheme } from '../contract
 import { makeSampleAvatarDataUrl } from '../lib/storage'
 import { useSceneSound } from '../lib/sound'
 import { useHashNavigate } from '../lib/nav'
+import { useAuth } from '../lib/auth'
 import {
   IconAutoMood,
   IconEye,
@@ -46,6 +47,7 @@ const BASE_DEMO_LINKS = [
 
 export function LandingPage() {
   const go = useHashNavigate()
+  const { session, isAdmin } = useAuth()
   const [tplIdx, setTplIdx] = useState(initialIdx)
   const [moodId, setMoodId] = useState(initialMood)
   const [autoMood, setAutoMood] = useState(autoMoodParam)
@@ -115,6 +117,14 @@ export function LandingPage() {
             {soundOn ? <IconSoundOn size={14} /> : <IconSoundOff size={14} />}
             <span>氛围音</span>
           </button>
+          <button type="button" className="sound-btn btn-inline" onClick={() => go('/dashboard')}>
+            <span>{session ? '我的名片' : '名片中心'}</span>
+          </button>
+          {isAdmin && (
+            <button type="button" className="sound-btn btn-inline" onClick={() => go('/admin')}>
+              <span>管理后台</span>
+            </button>
+          )}
           <button className="primary btn-inline" onClick={() => go(editorQuery)}>
             <IconSparkles size={14} />
             <span>创建我的名片</span>

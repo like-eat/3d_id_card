@@ -1,11 +1,29 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { cloud } from './cloud'
 
 export type Session = NonNullable<Awaited<ReturnType<typeof cloud.auth.getSession>>['data']>
 
+export interface UserProfile {
+  user_id: string
+  email: string | null
+  display_name: string | null
+  role: 'user' | 'admin'
+  status: 'active' | 'banned'
+  ban_reason: string | null
+  banned_at: string | null
+  last_seen_at: string
+  created_at: string
+}
+
 interface AuthState {
   session: Session | null
+  profile: UserProfile | null
+  isAdmin: boolean
+  isBanned: boolean
+  profileSchemaReady: boolean
   loading: boolean
+  /** 重新拉取当前用户角色与封禁态 */
+  refreshProfile: () => Promise<void>
   /** 邮箱验证码登录：发送验证码 */
   sendEmailCode: (email: string) => Promise<{ ok: boolean; message?: string; isNew?: boolean }>
   /** 邮箱验证码登录：提交验证码 */
@@ -17,9 +35,53 @@ const AuthContext = createContext<AuthState | null>(null)
 
 let pendingEmailOtp: { email: string; verificationId: string; isExistingUser: boolean } | null = null
 
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const db = cloud.database as unknown as { from: (table: string) => any; rpc: (fn: string, args?: any) => any }
+
+function extractSessionIdentity(s: Session | null): { email: string | null; name: string | null; id: string | null } {
+  if (!s) return { email: null, name: null, id: null }
+  const u = (s as unknown as { user?: { id?: string; email?: string; name?: string } }).user
+  return {
+    id: u?.id ?? null,
+    email: u?.email ?? null,
+    name: u?.name ?? null,
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
+  const [profile, setProfile] = useState<UserProfile | null>(null)
+  const [profileSchemaReady, setProfileSchemaReady] = useState(true)
   const [loading, setLoading] = useState(true)
+
+  const syncProfileForSession = useCallback(async (s: Session | null) => {
+    if (!s) {
+      setProfile(null)
+      return
+    }
+    const { email, name } = extractSessionIdentity(s)
+    try {
+      const { data, error } = await db.rpc('sync_my_profile', {
+        p_email: email,
+        p_display_name: name,
+      })
+      if (error) {
+        // 云端尚未执行 001 SQL 迁移时，静默降级不阻塞前台使用
+        setProfileSchemaReady(false)
+        setProfile(null)
+        return
+      }
+      setProfileSchemaReady(true)
+      setProfile((data as UserProfile) ?? null)
+    } catch {
+      setProfileSchemaReady(false)
+      setProfile(null)
+    }
+  }, [])
+
+  const refreshProfile = useCallback(async () => {
+    await syncProfileForSession(session)
+  }, [session, syncProfileForSession])
 
   useEffect(() => {
     let cancelled = false
@@ -42,20 +104,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       const { data: s } = await cloud.auth.getSession()
       if (!cancelled) {
-        setSession((s as Session) ?? null)
+        const next = (s as Session) ?? null
+        setSession(next)
+        if (next) void syncProfileForSession(next)
         setLoading(false)
       }
     }
     restore()
     const unsub = cloud.auth.onAuthStateChange((event, s) => {
-      if (event === 'SIGNED_OUT') setSession(null)
-      else if (s) setSession(s as Session)
+      if (event === 'SIGNED_OUT') {
+        setSession(null)
+        setProfile(null)
+      } else if (s) {
+        const next = s as Session
+        setSession(next)
+        void syncProfileForSession(next)
+      }
     })
     return () => {
       cancelled = true
       unsub?.()
     }
-  }, [])
+  }, [syncProfileForSession])
 
   async function sendEmailCode(email: string): Promise<{ ok: boolean; message?: string; isNew?: boolean }> {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, message: '请输入有效的邮箱地址' }
@@ -80,20 +150,42 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     })
     if (completed.error) return { ok: false, message: completed.error.message }
     pendingEmailOtp = null
-    setSession(completed.data ? ({ user: completed.data.user } as Session) : null)
+    const nextSession = completed.data ? ({ user: completed.data.user } as Session) : null
+    setSession(nextSession)
     // 重新拉取一次会话，确保会话对象完整
     const { data: s } = await cloud.auth.getSession()
-    if (s) setSession(s as Session)
+    const finalSession = (s as Session) ?? nextSession
+    if (finalSession) {
+      setSession(finalSession)
+      await syncProfileForSession(finalSession)
+    }
     return { ok: true }
   }
 
   async function signOut() {
     await cloud.auth.signOut()
     setSession(null)
+    setProfile(null)
   }
 
+  const isAdmin = profile?.role === 'admin' && profile?.status === 'active'
+  const isBanned = profile?.status === 'banned'
+
   return (
-    <AuthContext.Provider value={{ session, loading, sendEmailCode, verifyEmailCode, signOut }}>
+    <AuthContext.Provider
+      value={{
+        session,
+        profile,
+        isAdmin,
+        isBanned,
+        profileSchemaReady,
+        loading,
+        refreshProfile,
+        sendEmailCode,
+        verifyEmailCode,
+        signOut,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   )

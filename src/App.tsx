@@ -1,9 +1,13 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { AuthProvider } from './lib/auth'
 import { buildCardUrl, captureShareCode } from './lib/share'
 import { LandingPage } from './pages/Landing'
-import { EditorPage } from './pages/Editor'
 import { CardViewerPage } from './pages/CardViewer'
+
+// 编辑器、个人中心、管理员后台按需懒加载，避免公开名片访客下载无关后台代码
+const EditorPage = lazy(() => import('./pages/Editor').then((m) => ({ default: m.EditorPage })))
+const DashboardPage = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.DashboardPage })))
+const AdminPage = lazy(() => import('./pages/Admin').then((m) => ({ default: m.AdminPage })))
 
 /** 路由状态：名片使用 ?card=<slug> 查询参数，编辑器/首页沿用 hash（兼容静态托管） */
 function useRouteState(): { hash: string; search: string } {
@@ -69,6 +73,10 @@ export function App() {
     page = <CardViewerPage slug={legacySlug} />
   } else if (path.startsWith('/editor')) {
     page = <EditorPage />
+  } else if (path.startsWith('/dashboard')) {
+    page = <DashboardPage />
+  } else if (path.startsWith('/admin')) {
+    page = <AdminPage />
   } else if (queryCardSlug) {
     page = <CardViewerPage slug={queryCardSlug} />
   } else {
@@ -77,7 +85,9 @@ export function App() {
 
   return (
     <AuthProvider>
-      {page}
+      <Suspense fallback={<div className="loading-screen">正在加载页面…</div>}>
+        {page}
+      </Suspense>
     </AuthProvider>
   )
 }
